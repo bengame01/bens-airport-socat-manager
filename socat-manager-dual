@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.13 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.14 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.13"
+VERSION = "1.1.14"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -215,7 +215,7 @@ def act(p, action, expected=None):
     print("已選擇中轉：", display_rule(r))
     if action == "status":
         print(run("systemctl","status","--no-pager",unit_name(p),check=False).stdout); return
-    label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除（先備份）","delete_nobackup":"刪除（No備份）"}[action]
+    label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除（先備份）","delete_nobackup":"刪除（唔要備份）"}[action]
     if action == "delete":
         print("注意：刪除會停止此中轉及現有連線，操作前會保留備份。")
     elif action == "delete_nobackup":
@@ -381,7 +381,7 @@ def interactive():
         print("5. 停止中轉")
         print("6. 重新啟動中轉")
         print("7. 刪除中轉（先備份）")
-        print("8. 刪除中轉（No備份）")
+        print("8. 刪除中轉（唔要備份）")
         print("9. 一鍵升級")
         print("-" * 48)
         print("0. 退出（或 Ctrl+C）")
@@ -396,7 +396,7 @@ def interactive():
                 if upgrade(): return True
                 _, update_message = check_update()
             elif choice in ("3","4","5","6","7","8"):
-                if choice == "8": print("刪除中轉（No備份）；如要升級請取消後選 9。")
+                if choice == "8": print("刪除中轉（唔要備份）；如要升級請取消後選 9。")
                 rows = list_rules()
                 if not rows: continue
                 selected = input(f"請選擇編號（1-{len(rows)}；0 或 Enter 取消）：").strip()
