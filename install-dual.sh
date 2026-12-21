@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.4
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.5
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.4
+VERSION=1.1.5
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,10 +19,14 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.4 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.5 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
-VERSION = "1.1.4"
+import urllib.request, urllib.parse
+
+VERSION = "1.1.5"
+UPDATE_BASE = "https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main"
+UPDATE_LIMIT = 1024 * 1024
 CFG = pathlib.Path("/etc/bens-socat-dual")
 BACKUP = pathlib.Path("/var/backups/bens-socat-dual")
 UNITS = pathlib.Path("/etc/systemd/system")
@@ -231,12 +235,70 @@ def act(p, action, expected=None):
     else: run("systemctl",action,unit_name(p))
     print("完成")
 
+
+def version_tuple(text):
+    if not isinstance(text, str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})", text):
+        raise ValueError("版本格式錯誤")
+    return tuple(int(x) for x in text.split("."))
+
+def download_update(path, limit):
+    url = f"{UPDATE_BASE}/{path}?nocache={time.time_ns()}"
+    req = urllib.request.Request(url, headers={"Cache-Control":"no-cache", "User-Agent":"Bens-Airport-Socat-Updater/1.0"})
+    with urllib.request.urlopen(req, timeout=5) as res:
+        endpoint = urllib.parse.urlparse(res.geturl())
+        if endpoint.scheme != "https" or endpoint.hostname != "raw.githubusercontent.com":
+            raise ValueError("更新來源不符")
+        data = res.read(limit + 1)
+    if len(data) > limit: raise ValueError("更新檔案超過大小限制")
+    return data
+
+def check_update():
+    try:
+        manifest = json.loads(download_update("updates/dual.json", 4096).decode("utf-8"))
+        version = manifest["version"]; checksum = manifest["sha256"]
+        latest = version_tuple(version)
+        if not isinstance(checksum, str) or not re.fullmatch(r"[a-f0-9]{64}", checksum):
+            raise ValueError("更新校驗碼格式錯誤")
+        if latest < version_tuple(VERSION): return None, "更新資訊較舊，拒絕降級"
+        if latest == version_tuple(VERSION): return None, "已是最新版本"
+        return (version, checksum), f"有新版本 {version}，請選 8 一鍵升級"
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, "暫時無法檢查更新（可選 8 重試）"
+
+def upgrade():
+    candidate, message = check_update()
+    print(message)
+    if not candidate: return False
+    version, checksum = candidate
+    print(f"正在升級 {VERSION} → {version}；現有中轉服務不重啟……", flush=True)
+    try:
+        data = download_update(f"releases/v{version}/install-dual.sh", UPDATE_LIMIT)
+        if hashlib.sha256(data).hexdigest() != checksum:
+            raise ValueError("SHA256 不符；已停止，未執行安裝")
+        with tempfile.TemporaryDirectory(prefix="bens-socat-update-") as directory:
+            path = pathlib.Path(directory) / "install-dual.sh"
+            path.write_bytes(data); path.chmod(0o600)
+            run("bash", "-n", str(path))
+            actual = run("bash", str(path), "--version").stdout.strip()
+            if actual != version: raise ValueError("安裝器版本與更新資訊不符")
+            result = subprocess.run(["bash", str(path), "--install"])
+            if result.returncode: raise ValueError("升級器未成功完成；請核查輸出")
+            actual = run(sys.executable, str(pathlib.Path(__file__).resolve()), "--version").stdout.strip()
+            if actual != version: raise ValueError("新版管理器版本驗證失敗")
+        print(f"升級完成：{version}；將重新開啟管理選單")
+        return True
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"升級未完成：{exc}", file=sys.stderr)
+        return False
+
 def interactive():
+    _, update_message = check_update()
     while True:
         print()
         print("=" * 48)
         print("Ben's Airport | Socat SSH Manager")
         print(f"IPv4 + IPv6 雙棧版  |  v{VERSION}")
+        print("版本更新：" + update_message)
         print("=" * 48)
         print("1. 新增中轉（Dry Run 確認）")
         print("2. 查看中轉列表")
@@ -245,6 +307,7 @@ def interactive():
         print("5. 停止中轉")
         print("6. 重新啟動中轉")
         print("7. 刪除中轉（先備份）")
+        print("8. 檢查更新／一鍵升級")
         print("-" * 48)
         print("0. 退出")
         print("=" * 48)
@@ -259,6 +322,9 @@ def interactive():
                 out = input("出口 4 / 6 / auto [auto]：") or "auto"
                 add(rule(p, mode, host, dp, out))
             elif choice == "2": list_rules()
+            elif choice == "8":
+                if upgrade(): return True
+                _, update_message = check_update()
             elif choice in ("3","4","5","6","7"):
                 rows = list_rules()
                 if not rows: continue
@@ -281,10 +347,13 @@ def main():
         print(render(rule(*args.dry_run))); return
     if os.geteuid() != 0: raise ValueError("請用 root 執行")
     if not CFG.is_dir() or not BACKUP.is_dir(): raise ValueError("請先執行雙棧安裝器")
+    reload_menu = False
     with open("/run/lock/bens-socat-dual.lock","a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if args.list: list_rules()
-        else: interactive()
+        else: reload_menu = bool(interactive())
+    if reload_menu:
+        os.execv(sys.executable, [sys.executable, str(pathlib.Path(__file__).resolve())])
 
 if __name__ == "__main__":
     try: main()
@@ -325,7 +394,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124) return 0;;
   *) return 1;;
  esac
 }
@@ -347,7 +416,7 @@ preflight(){
   [[ -f "$DEST" && -x "$DEST" ]] || die 'Invalid existing dual manager'
   if ! cmp -s "$DEST" <(render); then
    known_manager || die 'Unknown existing dual manager; refusing to overwrite'
-   echo 'Recognized v1.1.0/v1.1.1/v1.1.3; will back up and update manager only.'
+   echo 'Recognized previous dual manager; will back up and update manager only.'
   fi
  fi
  echo "Preflight PASS: ${PRETTY_NAME}. No existing services will change."
