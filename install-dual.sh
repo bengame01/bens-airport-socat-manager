@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.6
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.7
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.6
+VERSION=1.1.7
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,13 +19,15 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.6 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.7 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse
 
-VERSION = "1.1.6"
-UPDATE_BASE = "https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main"
+VERSION = "1.1.7"
+UPDATE_REPO = "bengame01/bens-airport-socat-manager"
+UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
+UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
 UPDATE_LIMIT = 1024 * 1024
 CFG = pathlib.Path("/etc/bens-socat-dual")
 BACKUP = pathlib.Path("/var/backups/bens-socat-dual")
@@ -241,38 +243,51 @@ def version_tuple(text):
         raise ValueError("版本格式錯誤")
     return tuple(int(x) for x in text.split("."))
 
-def download_update(path, limit):
-    url = f"{UPDATE_BASE}/{path}?nocache={time.time_ns()}"
-    req = urllib.request.Request(url, headers={"Cache-Control":"no-cache", "User-Agent":"Bens-Airport-Socat-Updater/1.0"})
+def fetch_update_url(url, hostname, limit):
+    req = urllib.request.Request(f"{url}?nocache={time.time_ns()}", headers={
+        "Cache-Control":"no-cache, no-store, max-age=0", "Pragma":"no-cache",
+        "User-Agent":"Bens-Airport-Socat-Updater/1.1", "Accept":"application/vnd.github+json" if hostname == "api.github.com" else "*/*"})
     with urllib.request.urlopen(req, timeout=5) as res:
         endpoint = urllib.parse.urlparse(res.geturl())
-        if endpoint.scheme != "https" or endpoint.hostname != "raw.githubusercontent.com":
+        if endpoint.scheme != "https" or endpoint.hostname != hostname:
             raise ValueError("更新來源不符")
         data = res.read(limit + 1)
     if len(data) > limit: raise ValueError("更新檔案超過大小限制")
     return data
 
+def latest_head():
+    branch = json.loads(fetch_update_url(UPDATE_API, "api.github.com", 262144).decode("utf-8"))
+    head = branch["commit"]["sha"]
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise ValueError("GitHub 最新提交格式錯誤")
+    return head
+
+def download_update(head, path, limit):
+    if not re.fullmatch(r"[0-9a-f]{40}", head): raise ValueError("提交格式錯誤")
+    return fetch_update_url(f"{UPDATE_RAW}/{head}/{path}", "raw.githubusercontent.com", limit)
+
 def check_update():
     try:
-        manifest = json.loads(download_update("updates/dual.json", 4096).decode("utf-8"))
+        head = latest_head()
+        manifest = json.loads(download_update(head, "updates/dual.json", 4096).decode("utf-8"))
         version = manifest["version"]; checksum = manifest["sha256"]
         latest = version_tuple(version)
         if not isinstance(checksum, str) or not re.fullmatch(r"[a-f0-9]{64}", checksum):
             raise ValueError("更新校驗碼格式錯誤")
-        if latest < version_tuple(VERSION): return None, "更新資訊較舊，拒絕降級"
-        if latest == version_tuple(VERSION): return None, "已是最新版本"
-        return (version, checksum), f"有新版本 {version}，請選 8 一鍵升級"
+        if latest < version_tuple(VERSION): return None, f"GitHub 版本資訊較舊（{version}），拒絕降級"
+        if latest == version_tuple(VERSION): return None, f"已是最新版本（GitHub {version}）"
+        return (version, checksum, head), f"有新版本 {version}，請選 8 一鍵升級"
     except (OSError, ValueError, KeyError, TypeError):
-        return None, "暫時無法檢查更新（可選 8 重試）"
+        return None, "未能確認 GitHub 最新版本（可選 8 重試）"
 
 def upgrade():
     candidate, message = check_update()
     print(message)
     if not candidate: return False
-    version, checksum = candidate
+    version, checksum, head = candidate
     print(f"正在升級 {VERSION} → {version}；現有中轉服務不重啟……", flush=True)
     try:
-        data = download_update(f"releases/v{version}/install-dual.sh", UPDATE_LIMIT)
+        data = download_update(head, f"releases/v{version}/install-dual.sh", UPDATE_LIMIT)
         if hashlib.sha256(data).hexdigest() != checksum:
             raise ValueError("SHA256 不符；已停止，未執行安裝")
         with tempfile.TemporaryDirectory(prefix="bens-socat-update-") as directory:
@@ -394,7 +409,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334) return 0;;
   *) return 1;;
  esac
 }
