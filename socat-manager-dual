@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.5 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.6 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse
 
-VERSION = "1.1.5"
+VERSION = "1.1.6"
 UPDATE_BASE = "https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main"
 UPDATE_LIMIT = 1024 * 1024
 CFG = pathlib.Path("/etc/bens-socat-dual")
