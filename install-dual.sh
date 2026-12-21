@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat manager v1.1.1
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.2
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.1
+VERSION=1.1.2
+BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
 BACKUPS=/var/backups/bens-socat-dual
@@ -260,7 +261,39 @@ if __name__ == "__main__":
         print(f"ERROR: {exc}", file=sys.stderr); sys.exit(1)
 DUAL_SOURCE
 }
+render_launcher(){
+cat <<'BOOS_LAUNCHER'
+#!/usr/bin/env bash
+# Ben's Airport command launcher
+set -euo pipefail
+case "${1:-}" in
+ socat)
+  shift
+  exec /usr/local/sbin/socat-manager-dual "$@"
+  ;;
+ --help|-h|'')
+  printf '%s\n' 'Ben’s Airport | boos' 'Usage: boos socat [--list|--version|--help]'
+  ;;
+ *)
+  echo 'Unknown command. Use: boos socat' >&2
+  exit 2
+  ;;
+esac
+BOOS_LAUNCHER
+}
+check_launcher(){
+ local existing
+ [[ ! -L "$BOOS" ]] || die 'Existing boos symlink; refusing to overwrite'
+ existing="$(type -P boos || true)"
+ if [[ -n "$existing" && "$existing" != "$BOOS" ]]; then
+  die "Existing boos command at $existing; refusing to shadow"
+ fi
+ if [[ -e "$BOOS" ]]; then
+  [[ -f "$BOOS" && -x "$BOOS" ]] && cmp -s "$BOOS" <(render_launcher) || die 'Unknown existing boos command; refusing to overwrite'
+ fi
+}
 preflight(){
+ check_launcher
  [[ $EUID -eq 0 ]] || die 'Run in a root SSH session or use sudo'
  [[ -r /etc/os-release ]] || die 'Unknown OS'
  . /etc/os-release
@@ -284,7 +317,7 @@ preflight(){
 }
 preflight
 if [[ "$MODE" == --dry-run ]]; then
- echo '[DRY RUN] Would install missing socat, iproute2 and python3, and install or upgrade the parallel dual-stack manager.'
+ echo '[DRY RUN] Would install missing socat, iproute2 and python3, install or upgrade the dual-stack manager, and add the boos socat launcher.'
  exit 0
 fi
 command -v flock >/dev/null || die 'flock required'
@@ -336,5 +369,20 @@ if ! cmp -s "$DEST" <(render); then
  trap - EXIT
 fi
 cmp -s "$DEST" <(render) || die 'Installed manager verification failed'
-echo 'PASS: Dual stack manager installed. Run: socat-manager-dual'
+check_launcher
+if [[ ! -e "$BOOS" ]]; then
+ snap=$(mktemp -d "$BACKUPS/launcher-XXXXXX")
+ render_launcher > "$snap/boos"
+ (cd "$snap" && sha256sum boos > SHA256SUMS)
+ temp_launcher=$(mktemp /usr/local/bin/.boos-XXXXXX)
+ trap 'rm -f -- "$temp_launcher"' EXIT
+ cp -- "$snap/boos" "$temp_launcher"
+ chmod 0755 "$temp_launcher"
+ bash -n "$temp_launcher"
+ ln -- "$temp_launcher" "$BOOS" || die 'Cannot create launcher without overwriting'
+ rm -f -- "$temp_launcher"
+ trap - EXIT
+fi
+cmp -s "$BOOS" <(render_launcher) || die 'Launcher verification failed'
+echo 'PASS: Dual stack manager installed. Run: boos socat' 
 echo 'No relay ports activated. Existing IPv4 manager and firewall unchanged.'

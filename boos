@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Ben's Airport command launcher
+set -euo pipefail
+case "${1:-}" in
+ socat)
+  shift
+  exec /usr/local/sbin/socat-manager-dual "$@"
+  ;;
+ --help|-h|'')
+  printf '%s\n' 'Ben’s Airport | boos' 'Usage: boos socat [--list|--version|--help]'
+  ;;
+ *)
+  echo 'Unknown command. Use: boos socat' >&2
+  exit 2
+  ;;
+esac
