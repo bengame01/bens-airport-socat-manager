@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.8
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.9
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.8
+VERSION=1.1.9
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,12 +19,12 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.8 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.9 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
-import urllib.request, urllib.parse
+import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.8"
+VERSION = "1.1.9"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -328,7 +328,7 @@ def interactive():
         print("7. 刪除中轉（先備份）")
         print("8. 檢查更新／一鍵升級")
         print("-" * 48)
-        print("0. 退出")
+        print("0. 退出（或 Ctrl+C）")
         print("=" * 48)
         try:
             choice = input("請選擇：")
@@ -356,6 +356,17 @@ def interactive():
         except (EOFError, KeyboardInterrupt): return
         except (ValueError, OSError, subprocess.CalledProcessError, KeyError) as exc: print(f"ERROR: {exc}", file=sys.stderr)
 
+def acquire_manager_lock(lock):
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise ValueError("另一個管理選單仍在運行或已暫停。請在原終端輸入 jobs -l；若顯示 Stopped，使用 fg %編號 後按 Ctrl+C，再執行 boos socat。請勿刪除鎖檔。") from None
+
+def configure_interactive_signals():
+    # A suspended manager keeps its flock; ignore terminal suspend instead.
+    # Explicit exit / Ctrl+C release the lock normally.
+    signal.signal(signal.SIGTSTP, signal.SIG_IGN)
+
 def main():
     parser = argparse.ArgumentParser(description="Ben's Airport IPv4/IPv6 TCP relay manager")
     parser.add_argument("--version", action="version", version=VERSION)
@@ -366,9 +377,10 @@ def main():
         print(render(rule(*args.dry_run))); return
     if os.geteuid() != 0: raise ValueError("請用 root 執行")
     if not CFG.is_dir() or not BACKUP.is_dir(): raise ValueError("請先執行雙棧安裝器")
+    if not args.list: configure_interactive_signals()
     reload_menu = False
     with open("/run/lock/bens-socat-dual.lock","a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        acquire_manager_lock(lock)
         if args.list: list_rules()
         else: reload_menu = bool(interactive())
     if reload_menu:
@@ -376,6 +388,8 @@ def main():
 
 if __name__ == "__main__":
     try: main()
+    except KeyboardInterrupt:
+        print("\n已退出管理選單")
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr); sys.exit(1)
 DUAL_SOURCE
@@ -413,7 +427,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415) return 0;;
   *) return 1;;
  esac
 }
