@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.10 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.11 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.10"
+VERSION = "1.1.11"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -86,14 +86,20 @@ def read_rule(p):
 def occupied(p):
     return bool(run("ss", "-H", "-ltn", "sport", "=", f":{p}").stdout.strip())
 
+class DNSResolutionError(ValueError):
+    pass
+
 def check_route(r):
     if r["ingress"] != "4":
         with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock:
             sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, int(r["ingress"] == "6"))
             sock.bind(("::", 0))
     fam = {"4": socket.AF_INET, "6": socket.AF_INET6, "auto": socket.AF_UNSPEC}[r["egress"]]
-    addrs = socket.getaddrinfo(r["host"], r["dest"], fam, socket.SOCK_STREAM)
-    if not addrs: raise ValueError("DNS 未找到符合出口版本的位址")
+    try:
+        addrs = socket.getaddrinfo(r["host"], r["dest"], fam, socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise DNSResolutionError(f'無法解析目標 {r["host"]}（出口 {r["egress"]}）：{exc}') from exc
+    if not addrs: raise DNSResolutionError("DNS 未找到符合出口版本的位址")
     # DNS only: do not contact upstream without the operator's confirmed add action.
     return addrs
 
@@ -325,6 +331,37 @@ def new_relay_wizard():
     out = prompt_field("出口 4 / 6 / auto [auto]：", validate_egress, "auto")
     return rule(p, mode, host, dp, out)
 
+def create_relay_interactive():
+    r = new_relay_wizard()
+    while True:
+        try:
+            add(r)
+            return
+        except DNSResolutionError as exc:
+            print(f"DNS 解析失敗：{exc}")
+            print("未建立中轉；已保留本地端口及其他設定。")
+            print("1. 重試 DNS 解析")
+            print("2. 重新輸入目標地址")
+            print("3. 修改出口 IP 模式")
+            print("0. 取消，返回主選單")
+            selected = prompt_field("請選擇 [1]：", lambda v: input_choice(v, ("1","2","3","0")), "1")
+            if selected == "0": return
+            if selected == "1": continue
+            host, out = r["host"], r["egress"]
+            if selected == "2":
+                host = prompt_field("目標 IPv4 / IPv6 / 域名：", prompt_host)
+                try:
+                    r = rule(r["port"], r["ingress"], host, r["dest"], out)
+                    continue
+                except ValueError:
+                    print("新目標與原出口 IP 模式不符，請重新選擇出口。")
+            def valid_out(value):
+                value = input_choice(value, ("4","6","auto"))
+                rule(r["port"], r["ingress"], host, r["dest"], value)
+                return value
+            out = prompt_field("出口 4 / 6 / auto [auto]：", valid_out, "auto")
+            r = rule(r["port"], r["ingress"], host, r["dest"], out)
+
 def interactive():
     _, update_message = check_update()
     while True:
@@ -349,7 +386,7 @@ def interactive():
             choice = input("請選擇：")
             if choice == "0": return
             if choice == "1":
-                add(new_relay_wizard())
+                create_relay_interactive()
             elif choice == "2": list_rules()
             elif choice == "8":
                 if upgrade(): return True

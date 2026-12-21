@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.10
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.11
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.10
+VERSION=1.1.11
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,12 +19,12 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.10 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.11 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.10"
+VERSION = "1.1.11"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -106,14 +106,20 @@ def read_rule(p):
 def occupied(p):
     return bool(run("ss", "-H", "-ltn", "sport", "=", f":{p}").stdout.strip())
 
+class DNSResolutionError(ValueError):
+    pass
+
 def check_route(r):
     if r["ingress"] != "4":
         with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock:
             sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, int(r["ingress"] == "6"))
             sock.bind(("::", 0))
     fam = {"4": socket.AF_INET, "6": socket.AF_INET6, "auto": socket.AF_UNSPEC}[r["egress"]]
-    addrs = socket.getaddrinfo(r["host"], r["dest"], fam, socket.SOCK_STREAM)
-    if not addrs: raise ValueError("DNS 未找到符合出口版本的位址")
+    try:
+        addrs = socket.getaddrinfo(r["host"], r["dest"], fam, socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise DNSResolutionError(f'無法解析目標 {r["host"]}（出口 {r["egress"]}）：{exc}') from exc
+    if not addrs: raise DNSResolutionError("DNS 未找到符合出口版本的位址")
     # DNS only: do not contact upstream without the operator's confirmed add action.
     return addrs
 
@@ -345,6 +351,37 @@ def new_relay_wizard():
     out = prompt_field("出口 4 / 6 / auto [auto]：", validate_egress, "auto")
     return rule(p, mode, host, dp, out)
 
+def create_relay_interactive():
+    r = new_relay_wizard()
+    while True:
+        try:
+            add(r)
+            return
+        except DNSResolutionError as exc:
+            print(f"DNS 解析失敗：{exc}")
+            print("未建立中轉；已保留本地端口及其他設定。")
+            print("1. 重試 DNS 解析")
+            print("2. 重新輸入目標地址")
+            print("3. 修改出口 IP 模式")
+            print("0. 取消，返回主選單")
+            selected = prompt_field("請選擇 [1]：", lambda v: input_choice(v, ("1","2","3","0")), "1")
+            if selected == "0": return
+            if selected == "1": continue
+            host, out = r["host"], r["egress"]
+            if selected == "2":
+                host = prompt_field("目標 IPv4 / IPv6 / 域名：", prompt_host)
+                try:
+                    r = rule(r["port"], r["ingress"], host, r["dest"], out)
+                    continue
+                except ValueError:
+                    print("新目標與原出口 IP 模式不符，請重新選擇出口。")
+            def valid_out(value):
+                value = input_choice(value, ("4","6","auto"))
+                rule(r["port"], r["ingress"], host, r["dest"], value)
+                return value
+            out = prompt_field("出口 4 / 6 / auto [auto]：", valid_out, "auto")
+            r = rule(r["port"], r["ingress"], host, r["dest"], out)
+
 def interactive():
     _, update_message = check_update()
     while True:
@@ -369,7 +406,7 @@ def interactive():
             choice = input("請選擇：")
             if choice == "0": return
             if choice == "1":
-                add(new_relay_wizard())
+                create_relay_interactive()
             elif choice == "2": list_rules()
             elif choice == "8":
                 if upgrade(): return True
@@ -457,7 +494,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415|4f9ce9c0441c9462d4160415702f8a69cae86f8b2e5c33d0418343767389cac4) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415|4f9ce9c0441c9462d4160415702f8a69cae86f8b2e5c33d0418343767389cac4|3367cb5fd6f5d01a0113ce85aa23dfb8b4b24e9ea2e4d6a3cb5ffc5b40f00a58) return 0;;
   *) return 1;;
  esac
 }
