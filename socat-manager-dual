@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.11 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.12 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.11"
+VERSION = "1.1.12"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -215,15 +215,18 @@ def act(p, action, expected=None):
     print("已選擇中轉：", display_rule(r))
     if action == "status":
         print(run("systemctl","status","--no-pager",unit_name(p),check=False).stdout); return
-    label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除"}[action]
+    label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除（先備份）","delete_nobackup":"刪除（No備份）"}[action]
     if action == "delete":
         print("注意：刪除會停止此中轉及現有連線，操作前會保留備份。")
+    elif action == "delete_nobackup":
+        print("警告：刪除會停止此中轉及現有連線，本次不建立備份。舊有備份不受影響。")
     if input(f"直接按 Enter 確認{label}端口 {p}（輸入其他內容取消）：") != "":
         print("已取消"); return
     if read_rule(p) != r:
         raise ValueError("選定規則已改變，請重新選擇")
-    if action == "delete":
-        backup(p, {"rule.json":config(p).read_text(), "rule.service":unit_path(p).read_text()}, "Before removing managed rule")
+    if action in ("delete", "delete_nobackup"):
+        if action == "delete":
+            backup(p, {"rule.json":config(p).read_text(), "rule.service":unit_path(p).read_text()}, "Before removing managed rule")
         run("systemctl","disable","--now",unit_name(p))
         unit_path(p).unlink(); config(p).unlink()
         run("systemctl","daemon-reload")
@@ -379,6 +382,7 @@ def interactive():
         print("6. 重新啟動中轉")
         print("7. 刪除中轉（先備份）")
         print("8. 檢查更新／一鍵升級")
+        print("9. 刪除中轉（No備份）")
         print("-" * 48)
         print("0. 退出（或 Ctrl+C）")
         print("=" * 48)
@@ -391,7 +395,7 @@ def interactive():
             elif choice == "8":
                 if upgrade(): return True
                 _, update_message = check_update()
-            elif choice in ("3","4","5","6","7"):
+            elif choice in ("3","4","5","6","7","9"):
                 rows = list_rules()
                 if not rows: continue
                 selected = input(f"請選擇編號（1-{len(rows)}；0 或 Enter 取消）：").strip()
@@ -399,7 +403,7 @@ def interactive():
                 if not re.fullmatch(r"[0-9]{1,9}", selected) or not 1 <= int(selected) <= len(rows):
                     print("無效編號，未操作任何中轉"); continue
                 target = rows[int(selected)-1]
-                act(target["port"], {"3":"status","4":"start","5":"stop","6":"restart","7":"delete"}[choice], expected=target)
+                act(target["port"], {"3":"status","4":"start","5":"stop","6":"restart","7":"delete","9":"delete_nobackup"}[choice], expected=target)
         except (EOFError, KeyboardInterrupt): return
         except (ValueError, OSError, subprocess.CalledProcessError, KeyError) as exc: print(f"ERROR: {exc}", file=sys.stderr)
 

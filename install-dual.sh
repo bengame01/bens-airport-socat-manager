@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.11
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.12
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.11
+VERSION=1.1.12
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,12 +19,12 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.11 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.12 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.11"
+VERSION = "1.1.12"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -235,15 +235,18 @@ def act(p, action, expected=None):
     print("已選擇中轉：", display_rule(r))
     if action == "status":
         print(run("systemctl","status","--no-pager",unit_name(p),check=False).stdout); return
-    label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除"}[action]
+    label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除（先備份）","delete_nobackup":"刪除（No備份）"}[action]
     if action == "delete":
         print("注意：刪除會停止此中轉及現有連線，操作前會保留備份。")
+    elif action == "delete_nobackup":
+        print("警告：刪除會停止此中轉及現有連線，本次不建立備份。舊有備份不受影響。")
     if input(f"直接按 Enter 確認{label}端口 {p}（輸入其他內容取消）：") != "":
         print("已取消"); return
     if read_rule(p) != r:
         raise ValueError("選定規則已改變，請重新選擇")
-    if action == "delete":
-        backup(p, {"rule.json":config(p).read_text(), "rule.service":unit_path(p).read_text()}, "Before removing managed rule")
+    if action in ("delete", "delete_nobackup"):
+        if action == "delete":
+            backup(p, {"rule.json":config(p).read_text(), "rule.service":unit_path(p).read_text()}, "Before removing managed rule")
         run("systemctl","disable","--now",unit_name(p))
         unit_path(p).unlink(); config(p).unlink()
         run("systemctl","daemon-reload")
@@ -399,6 +402,7 @@ def interactive():
         print("6. 重新啟動中轉")
         print("7. 刪除中轉（先備份）")
         print("8. 檢查更新／一鍵升級")
+        print("9. 刪除中轉（No備份）")
         print("-" * 48)
         print("0. 退出（或 Ctrl+C）")
         print("=" * 48)
@@ -411,7 +415,7 @@ def interactive():
             elif choice == "8":
                 if upgrade(): return True
                 _, update_message = check_update()
-            elif choice in ("3","4","5","6","7"):
+            elif choice in ("3","4","5","6","7","9"):
                 rows = list_rules()
                 if not rows: continue
                 selected = input(f"請選擇編號（1-{len(rows)}；0 或 Enter 取消）：").strip()
@@ -419,7 +423,7 @@ def interactive():
                 if not re.fullmatch(r"[0-9]{1,9}", selected) or not 1 <= int(selected) <= len(rows):
                     print("無效編號，未操作任何中轉"); continue
                 target = rows[int(selected)-1]
-                act(target["port"], {"3":"status","4":"start","5":"stop","6":"restart","7":"delete"}[choice], expected=target)
+                act(target["port"], {"3":"status","4":"start","5":"stop","6":"restart","7":"delete","9":"delete_nobackup"}[choice], expected=target)
         except (EOFError, KeyboardInterrupt): return
         except (ValueError, OSError, subprocess.CalledProcessError, KeyError) as exc: print(f"ERROR: {exc}", file=sys.stderr)
 
@@ -494,7 +498,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415|4f9ce9c0441c9462d4160415702f8a69cae86f8b2e5c33d0418343767389cac4|3367cb5fd6f5d01a0113ce85aa23dfb8b4b24e9ea2e4d6a3cb5ffc5b40f00a58) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415|4f9ce9c0441c9462d4160415702f8a69cae86f8b2e5c33d0418343767389cac4|3367cb5fd6f5d01a0113ce85aa23dfb8b4b24e9ea2e4d6a3cb5ffc5b40f00a58|29b0e8ccd2bf6623f8a04040222e700aa2c28f721bda32d633eb34f091c297bb) return 0;;
   *) return 1;;
  esac
 }
