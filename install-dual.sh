@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.14
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.15
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.14
+VERSION=1.1.15
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,12 +19,12 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.14 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.15 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.14"
+VERSION = "1.1.15"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -296,8 +296,8 @@ def check_update():
     except (OSError, ValueError, KeyError, TypeError):
         return None, "未能確認 GitHub 最新版本（可選 9 重試）"
 
-def upgrade():
-    candidate, message = check_update()
+def upgrade(candidate=None, message=None):
+    if candidate is None: candidate, message = check_update()
     print(message)
     if not candidate: return False
     version, checksum, head = candidate
@@ -385,8 +385,14 @@ def create_relay_interactive():
             out = prompt_field("出口 4 / 6 / auto [auto]：", valid_out, "auto")
             r = rule(r["port"], r["ingress"], host, r["dest"], out)
 
-def interactive():
-    _, update_message = check_update()
+def interactive(auto_update=True):
+    print("正在檢查版本更新……", flush=True)
+    candidate, update_message = check_update()
+    if auto_update and candidate:
+        print("發現新版本，正在自動升級……", flush=True)
+        if upgrade(candidate, update_message):
+            return True
+        update_message = "自動升級未完成；保留現有選單，可選 9 重試"
     while True:
         print()
         print("=" * 48)
@@ -443,6 +449,7 @@ def main():
     parser = argparse.ArgumentParser(description="Ben's Airport IPv4/IPv6 TCP relay manager")
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--no-auto-update", action="store_true", help="Skip automatic installation at startup; option 9 still works")
     parser.add_argument("--dry-run", nargs=5, metavar=("PORT","INGRESS","HOST","DEST","EGRESS"))
     args = parser.parse_args()
     if args.dry_run:
@@ -454,9 +461,9 @@ def main():
     with open("/run/lock/bens-socat-dual.lock","a") as lock:
         acquire_manager_lock(lock)
         if args.list: list_rules()
-        else: reload_menu = bool(interactive())
+        else: reload_menu = bool(interactive(auto_update=not args.no_auto_update))
     if reload_menu:
-        os.execv(sys.executable, [sys.executable, str(pathlib.Path(__file__).resolve())])
+        os.execv(sys.executable, [sys.executable, str(pathlib.Path(__file__).resolve()), "--no-auto-update"])
 
 if __name__ == "__main__":
     try: main()
@@ -499,7 +506,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415|4f9ce9c0441c9462d4160415702f8a69cae86f8b2e5c33d0418343767389cac4|3367cb5fd6f5d01a0113ce85aa23dfb8b4b24e9ea2e4d6a3cb5ffc5b40f00a58|29b0e8ccd2bf6623f8a04040222e700aa2c28f721bda32d633eb34f091c297bb|3343519d961eb4e4ca7243970f654e66a69e90d3b88fd695413ec0c575a49275|286ca19fecf0d1da6ea09f0422d4a1f449544ed265d6ecdf2bb8e2bcb9fca6d2) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415|4f9ce9c0441c9462d4160415702f8a69cae86f8b2e5c33d0418343767389cac4|3367cb5fd6f5d01a0113ce85aa23dfb8b4b24e9ea2e4d6a3cb5ffc5b40f00a58|29b0e8ccd2bf6623f8a04040222e700aa2c28f721bda32d633eb34f091c297bb|3343519d961eb4e4ca7243970f654e66a69e90d3b88fd695413ec0c575a49275|286ca19fecf0d1da6ea09f0422d4a1f449544ed265d6ecdf2bb8e2bcb9fca6d2|51d2bd3769382cf27f376017102eb8735d631ba400e2069ae5f5c171293c85a2) return 0;;
   *) return 1;;
  esac
 }

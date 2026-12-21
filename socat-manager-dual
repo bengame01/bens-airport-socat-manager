@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.14 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.15 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.14"
+VERSION = "1.1.15"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -276,8 +276,8 @@ def check_update():
     except (OSError, ValueError, KeyError, TypeError):
         return None, "未能確認 GitHub 最新版本（可選 9 重試）"
 
-def upgrade():
-    candidate, message = check_update()
+def upgrade(candidate=None, message=None):
+    if candidate is None: candidate, message = check_update()
     print(message)
     if not candidate: return False
     version, checksum, head = candidate
@@ -365,8 +365,14 @@ def create_relay_interactive():
             out = prompt_field("出口 4 / 6 / auto [auto]：", valid_out, "auto")
             r = rule(r["port"], r["ingress"], host, r["dest"], out)
 
-def interactive():
-    _, update_message = check_update()
+def interactive(auto_update=True):
+    print("正在檢查版本更新……", flush=True)
+    candidate, update_message = check_update()
+    if auto_update and candidate:
+        print("發現新版本，正在自動升級……", flush=True)
+        if upgrade(candidate, update_message):
+            return True
+        update_message = "自動升級未完成；保留現有選單，可選 9 重試"
     while True:
         print()
         print("=" * 48)
@@ -423,6 +429,7 @@ def main():
     parser = argparse.ArgumentParser(description="Ben's Airport IPv4/IPv6 TCP relay manager")
     parser.add_argument("--version", action="version", version=VERSION)
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--no-auto-update", action="store_true", help="Skip automatic installation at startup; option 9 still works")
     parser.add_argument("--dry-run", nargs=5, metavar=("PORT","INGRESS","HOST","DEST","EGRESS"))
     args = parser.parse_args()
     if args.dry_run:
@@ -434,9 +441,9 @@ def main():
     with open("/run/lock/bens-socat-dual.lock","a") as lock:
         acquire_manager_lock(lock)
         if args.list: list_rules()
-        else: reload_menu = bool(interactive())
+        else: reload_menu = bool(interactive(auto_update=not args.no_auto_update))
     if reload_menu:
-        os.execv(sys.executable, [sys.executable, str(pathlib.Path(__file__).resolve())])
+        os.execv(sys.executable, [sys.executable, str(pathlib.Path(__file__).resolve()), "--no-auto-update"])
 
 if __name__ == "__main__":
     try: main()
