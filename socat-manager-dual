@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.9 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.10 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.9"
+VERSION = "1.1.10"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -108,13 +108,16 @@ def upstream(r):
         except OSError as exc: errors.append(str(exc))
     raise ValueError("上游 TCP 未連通；不建立中轉")
 
-def pre_add(r):
-    p = r["port"]
+def check_local_port(p):
     if os.path.lexists(config(p)) or os.path.lexists(unit_path(p)):
         raise ValueError("已有設定，不覆寫")
     state = run("systemctl", "show", "-p", "LoadState", "--value", unit_name(p), check=False).stdout.strip()
     if state != "not-found": raise ValueError("服務已存在或無法驗證")
     if occupied(p): raise ValueError("TCP 端口已被使用，不覆寫")
+    return p
+
+def pre_add(r):
+    check_local_port(r["port"])
     check_route(r)
 
 def backup(p, files, note):
@@ -290,6 +293,38 @@ def upgrade():
         print(f"升級未完成：{exc}", file=sys.stderr)
         return False
 
+def prompt_field(label, validator, default=None):
+    while True:
+        value = input(label).strip()
+        if not value and default is not None: value = default
+        try:
+            return validator(value)
+        except ValueError as exc:
+            print(f"輸入錯誤：{exc}，請重新輸入。")
+
+def input_choice(value, choices):
+    value = value.lower()
+    if value not in choices: raise ValueError("請選擇 " + " / ".join(choices))
+    return value
+
+def prompt_host(value):
+    if re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", value):
+        try: ipaddress.IPv4Address(value)
+        except ValueError: raise ValueError("IPv4 地址格式錯誤") from None
+    return rule(1024, "dual", value, 1, "auto")["host"]
+
+def new_relay_wizard():
+    p = prompt_field("本地端口 (1024-65535)：", lambda v: check_local_port(port(v, 1024)))
+    mode = prompt_field("入口 4 / 6 / dual [dual]：", lambda v: input_choice(v, ("4","6","dual")), "dual")
+    host = prompt_field("目標 IPv4 / IPv6 / 域名：", prompt_host)
+    dp = prompt_field("目標端口 (1-65535)：", port)
+    def validate_egress(value):
+        value = input_choice(value, ("4","6","auto"))
+        rule(p, mode, host, dp, value)
+        return value
+    out = prompt_field("出口 4 / 6 / auto [auto]：", validate_egress, "auto")
+    return rule(p, mode, host, dp, out)
+
 def interactive():
     _, update_message = check_update()
     while True:
@@ -314,12 +349,7 @@ def interactive():
             choice = input("請選擇：")
             if choice == "0": return
             if choice == "1":
-                p = input("本地端口 (1024-65535)：")
-                mode = input("入口 4 / 6 / dual [dual]：") or "dual"
-                host = input("目標 IPv4 / IPv6 / 域名：")
-                dp = input("目標端口：")
-                out = input("出口 4 / 6 / auto [auto]：") or "auto"
-                add(rule(p, mode, host, dp, out))
+                add(new_relay_wizard())
             elif choice == "2": list_rules()
             elif choice == "8":
                 if upgrade(): return True
