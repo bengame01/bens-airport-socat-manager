@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.3
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.4
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.3
+VERSION=1.1.4
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,10 +19,10 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.3 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.4 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
-VERSION = "1.1.3"
+VERSION = "1.1.4"
 CFG = pathlib.Path("/etc/bens-socat-dual")
 BACKUP = pathlib.Path("/var/backups/bens-socat-dual")
 UNITS = pathlib.Path("/etc/systemd/system")
@@ -187,19 +187,42 @@ def add(r, yes=False):
         if made_u: run("systemctl", "daemon-reload", check=False)
         print("已嘗試回滾本次新增；備份保留", file=sys.stderr); raise
 
+def display_rule(r):
+    modes = {"4": "IPv4", "6": "IPv6", "dual": "IPv4+IPv6", "auto": "自動"}
+    host = f'[{r["host"]}]' if ":" in r["host"] else r["host"]
+    return f'{r["port"]} | {modes[r["ingress"]]} | {host}:{r["dest"]} | {modes[r["egress"]]}'
+
 def list_rules():
-    print("本地端口 | 入口 | 目標 | 出口 | 狀態")
-    for c in sorted(CFG.glob("*.json")):
+    print()
+    print("=" * 64)
+    print("現有雙棧管理器中轉列表")
+    print("編號 | 本地端口 | 入口 | 目標地址及端口 | 出口 | 狀態 | 開機自啟")
+    print("-" * 64)
+    rows = []
+    for c in sorted(CFG.glob("*.json"), key=lambda f: (not f.stem.isdigit(), int(f.stem) if f.stem.isdigit() else f.stem)):
         try:
             r = read_rule(c.stem)
-            print(r["port"], r["ingress"], f'{r["host"]}:{r["dest"]}', r["egress"], run("systemctl","is-active",unit_name(r["port"]),check=False).stdout.strip(), sep=" | ")
-        except (ValueError, KeyError, OSError) as exc: print(c.name, "需人工核查", exc)
+            name = unit_name(r["port"])
+            state = run("systemctl", "is-active", name, check=False).stdout.strip() or "unknown"
+            enabled = run("systemctl", "is-enabled", name, check=False).stdout.strip() or "unknown"
+            rows.append(r)
+            print(f"{len(rows)}. {display_rule(r)} | {state} | {enabled}")
+        except (ValueError, KeyError, OSError) as exc:
+            print(c.name, "需人工核查，無法選擇", exc)
+    if not rows: print("沒有可操作的雙棧管理器中轉。")
+    print("=" * 64)
+    return rows
 
-def act(p, action):
+def act(p, action, expected=None):
     r = read_rule(p); p = r["port"]
+    if expected is not None and r != expected:
+        raise ValueError("選定規則已改變，請重新選擇")
+    print("已選擇中轉：", display_rule(r))
     if action == "status":
         print(run("systemctl","status","--no-pager",unit_name(p),check=False).stdout); return
-    if input(f"輸入 YES {action} {p}：") != "YES": return
+    label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除"}[action]
+    if input(f"輸入 YES 確認{label}端口 {p}：") != "YES":
+        print("已取消"); return
     if action == "delete":
         backup(p, {"rule.json":config(p).read_text(), "rule.service":unit_path(p).read_text()}, "Before removing managed rule")
         run("systemctl","disable","--now",unit_name(p))
@@ -237,7 +260,14 @@ def interactive():
                 add(rule(p, mode, host, dp, out))
             elif choice == "2": list_rules()
             elif choice in ("3","4","5","6","7"):
-                act(input("本地端口："), {"3":"status","4":"start","5":"stop","6":"restart","7":"delete"}[choice])
+                rows = list_rules()
+                if not rows: continue
+                selected = input(f"請選擇編號（1-{len(rows)}；0 或 Enter 取消）：").strip()
+                if selected in ("", "0"): continue
+                if not re.fullmatch(r"[0-9]{1,9}", selected) or not 1 <= int(selected) <= len(rows):
+                    print("無效編號，未操作任何中轉"); continue
+                target = rows[int(selected)-1]
+                act(target["port"], {"3":"status","4":"start","5":"stop","6":"restart","7":"delete"}[choice], expected=target)
         except (EOFError, KeyboardInterrupt): return
         except (ValueError, OSError, subprocess.CalledProcessError, KeyError) as exc: print(f"ERROR: {exc}", file=sys.stderr)
 
@@ -295,7 +325,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d) return 0;;
   *) return 1;;
  esac
 }
@@ -317,7 +347,7 @@ preflight(){
   [[ -f "$DEST" && -x "$DEST" ]] || die 'Invalid existing dual manager'
   if ! cmp -s "$DEST" <(render); then
    known_manager || die 'Unknown existing dual manager; refusing to overwrite'
-   echo 'Recognized v1.1.0/v1.1.1; will back up and update manager only.'
+   echo 'Recognized v1.1.0/v1.1.1/v1.1.3; will back up and update manager only.'
   fi
  fi
  echo "Preflight PASS: ${PRETTY_NAME}. No existing services will change."
