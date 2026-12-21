@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.7
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.8
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.7
+VERSION=1.1.8
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,12 +19,12 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.7 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.8 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse
 
-VERSION = "1.1.7"
+VERSION = "1.1.8"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -227,8 +227,12 @@ def act(p, action, expected=None):
     if action == "status":
         print(run("systemctl","status","--no-pager",unit_name(p),check=False).stdout); return
     label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除"}[action]
-    if input(f"輸入 YES 確認{label}端口 {p}：") != "YES":
+    if action == "delete":
+        print("注意：刪除會停止此中轉及現有連線，操作前會保留備份。")
+    if input(f"直接按 Enter 確認{label}端口 {p}（輸入其他內容取消）：") != "":
         print("已取消"); return
+    if read_rule(p) != r:
+        raise ValueError("選定規則已改變，請重新選擇")
     if action == "delete":
         backup(p, {"rule.json":config(p).read_text(), "rule.service":unit_path(p).read_text()}, "Before removing managed rule")
         run("systemctl","disable","--now",unit_name(p))
@@ -409,7 +413,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95) return 0;;
   *) return 1;;
  esac
 }

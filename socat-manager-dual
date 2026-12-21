@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.7 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.8 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse
 
-VERSION = "1.1.7"
+VERSION = "1.1.8"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -207,8 +207,12 @@ def act(p, action, expected=None):
     if action == "status":
         print(run("systemctl","status","--no-pager",unit_name(p),check=False).stdout); return
     label = {"start":"啟動","stop":"停止","restart":"重新啟動","delete":"刪除"}[action]
-    if input(f"輸入 YES 確認{label}端口 {p}：") != "YES":
+    if action == "delete":
+        print("注意：刪除會停止此中轉及現有連線，操作前會保留備份。")
+    if input(f"直接按 Enter 確認{label}端口 {p}（輸入其他內容取消）：") != "":
         print("已取消"); return
+    if read_rule(p) != r:
+        raise ValueError("選定規則已改變，請重新選擇")
     if action == "delete":
         backup(p, {"rule.json":config(p).read_text(), "rule.service":unit_path(p).read_text()}, "Before removing managed rule")
         run("systemctl","disable","--now",unit_name(p))
