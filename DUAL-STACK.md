@@ -1,0 +1,26 @@
+# Ben’s Airport Universal Socat Dual Stack v1.1.0
+
+**通用 TCP 中轉管理器：IPv4 + IPv6。** 不綁定機器、地區、IP、域名或端口。Debian 12+ / Ubuntu 22.04+，需要 systemd、APT、curl。
+
+## 全自動安裝（root SSH）
+
+```bash
+(set -e; d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT; cd "$d"; base=https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main; curl -fsSL "$base/install-dual.sh" -o install-dual.sh; curl -fsSL "$base/install-dual.sh.sha256" -o install-dual.sh.sha256; sha256sum -c install-dual.sh.sha256; bash -n install-dual.sh; bash install-dual.sh)
+```
+
+安裝無需輸入設定；只安裝缺少的 Socat、iproute2、Python 3 與獨立管理程式。保留原有 `socat-manager` 與所有規則；不改防火牆、DNS、V2bX、BBR，不啟動任何中轉。SHA256 只提供完整性核對，不是數位簽章。
+
+```bash
+socat-manager-dual
+socat-manager-dual --list
+```
+
+選 1 新增中轉，依次選擇本地端口 (1024–65535)、入口 4 / 6 / dual、目標 IPv4 / IPv6 / 域名、目標端口 (1–65535)、出口 4 / 6 / auto，閱讀預覽並確認。入口 dual 使用 TCP6-LISTEN 及 ipv6only=0 接受 IPv4 和 IPv6；IPv6 單棧使用 ipv6only=1。出口 auto 交由 Socat 解析，不保證選擇最低延遲或自動故障轉移。出站 IPv6 需要實際 IPv6 路由。雙棧監聽所有介面，需要自行確認防火牆和下游服務存取控制。
+
+新版支援新增、列表、狀態、啟動、停止、重啟、刪除；可先備份再刪除／重新建立來變更目的地，現有 TCP4 管理器的修改功能未更動。每個端口獨立 systemd 自啟服務，同端口與現有服務衝突時停止。新增前檢查 DNS、本機 IPv6 及上游連通性，失敗嘗試回滾。備份與 SHA256 留在 /var/backups/bens-socat-dual/。也可唯讀預覽：
+
+```bash
+socat-manager-dual --dry-run 25000 dual 2001:db8::1 443 6
+```
+
+上述是文件示例地址，不是實際出口。UDP 未支援；未自動遷移舊端口或開放防火牆。實測：Python 語法、九種入口／出口組合、危險字符攔截、嵌入來源一致性、Bash 語法、SHA256 及本機 IPv4/IPv6 socket 測試通過；本地未安裝 Socat 或啟動實際 systemd 服務，仍需 VPS 實機部署驗證。
