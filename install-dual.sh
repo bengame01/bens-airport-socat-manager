@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.2
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.3
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.2
+VERSION=1.1.3
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,10 +19,10 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.1 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.3 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
-VERSION = "1.1.1"
+VERSION = "1.1.3"
 CFG = pathlib.Path("/etc/bens-socat-dual")
 BACKUP = pathlib.Path("/var/backups/bens-socat-dual")
 UNITS = pathlib.Path("/etc/systemd/system")
@@ -157,7 +157,8 @@ def add(r, yes=False):
     pre_add(r)
     print("[Dry Run]", r)
     print(render(r))
-    if not yes and input("輸入 YES 建立並開機自啟：") != "YES": return
+    if not yes and input("直接按 Enter 建立並開機自啟（輸入其他內容取消）：") != "":
+        print("已取消，未修改中轉設定"); return
     pre_add(r); upstream(r)
     p = r["port"]; data = json.dumps(r, indent=2) + "\n"; u = render(r)
     backup(p, {"planned.json":data, "planned.service":u}, "Fresh install, no prior dual-stack rule")
@@ -292,6 +293,12 @@ check_launcher(){
   [[ -f "$BOOS" && -x "$BOOS" ]] && cmp -s "$BOOS" <(render_launcher) || die 'Unknown existing boos command; refusing to overwrite'
  fi
 }
+known_manager(){
+ case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d) return 0;;
+  *) return 1;;
+ esac
+}
 preflight(){
  check_launcher
  [[ $EUID -eq 0 ]] || die 'Run in a root SSH session or use sudo'
@@ -309,8 +316,8 @@ preflight(){
  if [[ -e "$DEST" ]]; then
   [[ -f "$DEST" && -x "$DEST" ]] || die 'Invalid existing dual manager'
   if ! cmp -s "$DEST" <(render); then
-   [[ "$(sha256sum "$DEST" | cut -d' ' -f1)" == "a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f" ]] || die 'Unknown existing dual manager; refusing to overwrite'
-   echo 'Recognized v1.1.0; will back up and update manager only.'
+   known_manager || die 'Unknown existing dual manager; refusing to overwrite'
+   echo 'Recognized v1.1.0/v1.1.1; will back up and update manager only.'
   fi
  fi
  echo "Preflight PASS: ${PRETTY_NAME}. No existing services will change."
@@ -343,7 +350,7 @@ if ! cmp -s "$DEST" <(render); then
  render > "$snap/socat-manager-dual"
  upgrading=0
  if [[ -e "$DEST" ]]; then
-  [[ ! -L "$DEST" && -f "$DEST" && "$(sha256sum "$DEST" | cut -d' ' -f1)" == "a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f" ]] || die 'Existing manager changed; refusing overwrite'
+  [[ ! -L "$DEST" && -f "$DEST" ]] && known_manager || die 'Existing manager changed; refusing overwrite'
   cp -a -- "$DEST" "$snap/socat-manager-dual.previous"
   upgrading=1
  fi
@@ -354,14 +361,14 @@ if ! cmp -s "$DEST" <(render); then
  chmod 0755 "$tmp"
  cmp -s "$tmp" <(render) || die 'Staged manager verification failed'
  if (( upgrading )); then
-  [[ ! -L "$DEST" && "$(sha256sum "$DEST" | cut -d' ' -f1)" == "a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f" ]] || die 'Existing manager changed during upgrade'
+  [[ ! -L "$DEST" ]] && known_manager || die 'Existing manager changed during upgrade'
   mv -T -- "$tmp" "$DEST"
   if ! cmp -s "$DEST" <(render); then
    cp -a -- "$snap/socat-manager-dual.previous" "$tmp"
    mv -T -- "$tmp" "$DEST"
    die 'Upgrade verification failed; previous manager restored'
   fi
-  echo "Updated known v1.1.0 manager; backup: $snap"
+  echo "Updated known previous manager; backup: $snap"
  else
   ln -- "$tmp" "$DEST"
  fi
