@@ -1,4 +1,4 @@
-# Ben’s Airport Universal Socat Dual Stack v1.1.0
+# Ben’s Airport Universal Socat Dual Stack v1.1.1
 
 **通用 TCP 中轉管理器：IPv4 + IPv6。** 不綁定機器、地區、IP、域名或端口。Debian 12+ / Ubuntu 22.04+，需要 systemd、APT、curl。
 
@@ -8,7 +8,7 @@
 (set -e; d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT; cd "$d"; base=https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main; curl -fsSL "$base/install-dual.sh" -o install-dual.sh; curl -fsSL "$base/install-dual.sh.sha256" -o install-dual.sh.sha256; sha256sum -c install-dual.sh.sha256; bash -n install-dual.sh; bash install-dual.sh)
 ```
 
-安裝無需輸入設定；只安裝缺少的 Socat、iproute2、Python 3 與獨立管理程式。保留原有 `socat-manager` 與所有規則；不改防火牆、DNS、V2bX、BBR，不啟動任何中轉。SHA256 只提供完整性核對，不是數位簽章。
+安裝無需輸入設定；v1.1.1 將管理選單改為逐行顯示，與原 SSH 管理器版式一致。再次執行安裝指令可辨識原版 v1.1.0 的 SHA256、備份並更新管理器本身，不重啟中轉或修改現有設定；遇到其他未知版本或自行修改過的管理器將拒絕覆蓋。只安裝缺少的 Socat、iproute2、Python 3 與獨立管理程式。保留原有 `socat-manager` 與所有規則；不改防火牆、DNS、V2bX、BBR，不啟動任何中轉。SHA256 只提供完整性核對，不是數位簽章。
 
 ```bash
 socat-manager-dual
@@ -23,4 +23,4 @@ socat-manager-dual --list
 socat-manager-dual --dry-run 25000 dual 2001:db8::1 443 6
 ```
 
-上述是文件示例地址，不是實際出口。UDP 未支援；未自動遷移舊端口或開放防火牆。實測：Python 語法、九種入口／出口組合、危險字符攔截、嵌入來源一致性、Bash 語法、SHA256 及本機 IPv4/IPv6 socket 測試通過；本地未安裝 Socat 或啟動實際 systemd 服務，仍需 VPS 實機部署驗證。
+上述是文件示例地址，不是實際出口。UDP 未支援；未自動遷移舊端口或開放防火牆。實測：Python 語法、九種入口／出口組合、危險字符攔截、嵌入來源一致性、Bash 語法、SHA256 及本機 IPv4/IPv6 socket 測試通過；新版選單顯示、嵌入內容一致性、Bash/Python 語法及 SHA256 測試已通過；本地未安裝 Socat 或啟動實際 systemd 服務，仍需 VPS 實機部署驗證。

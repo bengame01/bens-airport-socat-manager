@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.0 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.1 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 CFG = pathlib.Path("/etc/bens-socat-dual")
 BACKUP = pathlib.Path("/var/backups/bens-socat-dual")
 UNITS = pathlib.Path("/etc/systemd/system")
@@ -189,8 +189,21 @@ def act(p, action):
 
 def interactive():
     while True:
-        print("\nBen’s Airport | Socat Dual Stack v" + VERSION)
-        print("1. 新增中轉  2. 列表  3. 狀態  4. 啟動  5. 停止  6. 重啟  7. 刪除  0. 退出")
+        print()
+        print("=" * 48)
+        print("Ben's Airport | Socat SSH Manager")
+        print(f"IPv4 + IPv6 雙棧版  |  v{VERSION}")
+        print("=" * 48)
+        print("1. 新增中轉（Dry Run 確認）")
+        print("2. 查看中轉列表")
+        print("3. 端口、服務狀態檢查")
+        print("4. 啟動中轉")
+        print("5. 停止中轉")
+        print("6. 重新啟動中轉")
+        print("7. 刪除中轉（先備份）")
+        print("-" * 48)
+        print("0. 退出")
+        print("=" * 48)
         try:
             choice = input("請選擇：")
             if choice == "0": return

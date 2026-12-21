@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat manager v1.1.0
+# Ben's Airport universal IPv4/IPv6 TCP Socat manager v1.1.1
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.0
+VERSION=1.1.1
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
 BACKUPS=/var/backups/bens-socat-dual
@@ -18,10 +18,10 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.0 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.1 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 CFG = pathlib.Path("/etc/bens-socat-dual")
 BACKUP = pathlib.Path("/var/backups/bens-socat-dual")
 UNITS = pathlib.Path("/etc/systemd/system")
@@ -208,8 +208,21 @@ def act(p, action):
 
 def interactive():
     while True:
-        print("\nBen’s Airport | Socat Dual Stack v" + VERSION)
-        print("1. 新增中轉  2. 列表  3. 狀態  4. 啟動  5. 停止  6. 重啟  7. 刪除  0. 退出")
+        print()
+        print("=" * 48)
+        print("Ben's Airport | Socat SSH Manager")
+        print(f"IPv4 + IPv6 雙棧版  |  v{VERSION}")
+        print("=" * 48)
+        print("1. 新增中轉（Dry Run 確認）")
+        print("2. 查看中轉列表")
+        print("3. 端口、服務狀態檢查")
+        print("4. 啟動中轉")
+        print("5. 停止中轉")
+        print("6. 重新啟動中轉")
+        print("7. 刪除中轉（先備份）")
+        print("-" * 48)
+        print("0. 退出")
+        print("=" * 48)
         try:
             choice = input("請選擇：")
             if choice == "0": return
@@ -261,13 +274,17 @@ preflight(){
  for path in "$DEST" "$CFG" "$BACKUPS"; do [[ ! -L "$path" ]] || die "Unexpected symlink: $path"; done
  for path in "$CFG" "$BACKUPS"; do [[ ! -e "$path" || -d "$path" ]] || die "Not a directory: $path"; done
  if [[ -e "$DEST" ]]; then
-  [[ -f "$DEST" && -x "$DEST" ]] && cmp -s "$DEST" <(render) || die 'Existing dual manager differs; refusing to overwrite'
+  [[ -f "$DEST" && -x "$DEST" ]] || die 'Invalid existing dual manager'
+  if ! cmp -s "$DEST" <(render); then
+   [[ "$(sha256sum "$DEST" | cut -d' ' -f1)" == "a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f" ]] || die 'Unknown existing dual manager; refusing to overwrite'
+   echo 'Recognized v1.1.0; will back up and update manager only.'
+  fi
  fi
  echo "Preflight PASS: ${PRETTY_NAME}. No existing services will change."
 }
 preflight
 if [[ "$MODE" == --dry-run ]]; then
- echo '[DRY RUN] Would install missing socat, iproute2 and python3, and the parallel dual-stack manager.'
+ echo '[DRY RUN] Would install missing socat, iproute2 and python3, and install or upgrade the parallel dual-stack manager.'
  exit 0
 fi
 command -v flock >/dev/null || die 'flock required'
@@ -288,15 +305,33 @@ preflight
 render | python3 -c 'import sys; compile(sys.stdin.read(), "socat-manager-dual", "exec")'
 [[ -d "$CFG" ]] || install -d -m 0700 "$CFG"
 [[ -d "$BACKUPS" ]] || install -d -m 0700 "$BACKUPS"
-if [[ ! -e "$DEST" ]]; then
+if ! cmp -s "$DEST" <(render); then
  snap=$(mktemp -d "$BACKUPS/installer-XXXXXX")
  render > "$snap/socat-manager-dual"
- (cd "$snap" && sha256sum socat-manager-dual > SHA256SUMS)
+ upgrading=0
+ if [[ -e "$DEST" ]]; then
+  [[ ! -L "$DEST" && -f "$DEST" && "$(sha256sum "$DEST" | cut -d' ' -f1)" == "a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f" ]] || die 'Existing manager changed; refusing overwrite'
+  cp -a -- "$DEST" "$snap/socat-manager-dual.previous"
+  upgrading=1
+ fi
+ (cd "$snap" && sha256sum socat-manager-dual* > SHA256SUMS)
  tmp=$(mktemp /usr/local/sbin/.socat-dual-XXXXXX)
  trap 'rm -f -- "$tmp"' EXIT
  cp -- "$snap/socat-manager-dual" "$tmp"
  chmod 0755 "$tmp"
- ln -- "$tmp" "$DEST"
+ cmp -s "$tmp" <(render) || die 'Staged manager verification failed'
+ if (( upgrading )); then
+  [[ ! -L "$DEST" && "$(sha256sum "$DEST" | cut -d' ' -f1)" == "a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f" ]] || die 'Existing manager changed during upgrade'
+  mv -T -- "$tmp" "$DEST"
+  if ! cmp -s "$DEST" <(render); then
+   cp -a -- "$snap/socat-manager-dual.previous" "$tmp"
+   mv -T -- "$tmp" "$DEST"
+   die 'Upgrade verification failed; previous manager restored'
+  fi
+  echo "Updated known v1.1.0 manager; backup: $snap"
+ else
+  ln -- "$tmp" "$DEST"
+ fi
  rm -f -- "$tmp"
  trap - EXIT
 fi
