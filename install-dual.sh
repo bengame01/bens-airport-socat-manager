@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.15
+# Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.16
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.15
+VERSION=1.1.16
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -19,12 +19,12 @@ esac
 render(){
 cat <<'DUAL_SOURCE'
 #!/usr/bin/env python3
-"""Ben's Airport Socat Dual Stack Manager v1.1.15 (TCP only)."""
+"""Ben's Airport Socat Dual Stack Manager v1.1.16 (TCP only)."""
 import argparse, datetime, fcntl, hashlib, ipaddress, json, os, pathlib, re, socket, subprocess, sys, tempfile, time
 
 import urllib.request, urllib.parse, signal
 
-VERSION = "1.1.15"
+VERSION = "1.1.16"
 UPDATE_REPO = "bengame01/bens-airport-socat-manager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/branches/main"
 UPDATE_RAW = f"https://raw.githubusercontent.com/{UPDATE_REPO}"
@@ -176,6 +176,9 @@ def add(r, yes=False):
         print("已取消，未修改中轉設定"); return
     pre_add(r); upstream(r)
     p = r["port"]; data = json.dumps(r, indent=2) + "\n"; u = render(r)
+    # Reserve ID before writing a service: a failed addition may leave a reserved ID.
+    ids = sync_ids([p] + [row["port"] for row in verified_rules()], persist=True)
+    print(f"固定中轉編號：{ids[p]}")
     backup(p, {"planned.json":data, "planned.service":u}, "Fresh install, no prior dual-stack rule")
     made_c = made_u = attempted = False
     try:
@@ -207,24 +210,93 @@ def display_rule(r):
     host = f'[{r["host"]}]' if ":" in r["host"] else r["host"]
     return f'{r["port"]} | {modes[r["ingress"]]} | {host}:{r["dest"]} | {modes[r["egress"]]}'
 
-def list_rules():
-    print()
-    print("=" * 64)
-    print("現有雙棧管理器中轉列表")
-    print("編號 | 本地端口 | 入口 | 目標地址及端口 | 出口 | 狀態 | 開機自啟")
-    print("-" * 64)
+def verified_rules(report=False):
     rows = []
     for c in sorted(CFG.glob("*.json"), key=lambda f: (not f.stem.isdigit(), int(f.stem) if f.stem.isdigit() else f.stem)):
         try:
-            r = read_rule(c.stem)
-            name = unit_name(r["port"])
-            state = run("systemctl", "is-active", name, check=False).stdout.strip() or "unknown"
-            enabled = run("systemctl", "is-enabled", name, check=False).stdout.strip() or "unknown"
-            rows.append(r)
-            print(f"{len(rows)}. {display_rule(r)} | {state} | {enabled}")
-        except (ValueError, KeyError, OSError) as exc:
-            print(c.name, "需人工核查，無法選擇", exc)
-    if not rows: print("沒有可操作的雙棧管理器中轉。")
+            rows.append(read_rule(c.stem))
+        except (ValueError, KeyError, OSError, TypeError, AttributeError) as exc:
+            if report: print(c.name, "需人工核查，無法選擇", exc)
+    return rows
+
+def id_path():
+    return CFG / "relay-ids.v1"
+
+def unique_json_pairs(pairs):
+    result = {}
+    for key, val in pairs:
+        if key in result: raise ValueError("固定編號資料有重複鍵")
+        result[key] = val
+    return result
+
+def load_ids():
+    path = id_path()
+    if not os.path.lexists(path):
+        # Never silently renumber if there is evidence of a previously written index.
+        if any(BACKUP.glob("relay-ids-*")):
+            raise ValueError("固定編號索引遺失；請人工核對備份，拒絕重新編號")
+        return {}
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("固定編號索引不安全")
+    if path.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError("固定編號索引過大")
+    data = json.loads(path.read_text(), object_pairs_hook=unique_json_pairs)
+    if not isinstance(data, dict) or set(data) != {"schema", "ports"} or type(data["schema"]) is not int or data["schema"] != 1 or not isinstance(data["ports"], dict):
+        raise ValueError("固定編號索引格式錯誤")
+    ids = {}
+    for key, val in data["ports"].items():
+        if str(port(key, 1024)) != key or type(val) is not int or not 1 <= val <= 64512:
+            raise ValueError("固定編號索引資料錯誤")
+        ids[int(key)] = val
+    if len(set(ids.values())) != len(ids) or set(ids.values()) != set(range(1, len(ids)+1)):
+        raise ValueError("固定編號索引重複或不連續")
+    return ids
+
+def sync_ids(ports, persist=False):
+    ids = load_ids()
+    original = dict(ids)
+    for p in sorted(set(ports)):
+        p = port(p, 1024)
+        if p not in ids: ids[p] = len(ids) + 1
+    if persist and (ids != original or not id_path().exists()):
+        data = json.dumps({"schema": 1, "ports": {str(k): v for k,v in ids.items()}}, indent=2, sort_keys=True) + "\n"
+        # Preserve the candidate index in a private, checksummed snapshot. If a write
+        # fails, stop rather than recreate IDs on the next launch.
+        backup("relay-ids", {"relay-ids.v1": data}, "Fixed relay ID index; retains reserved ports")
+        fd, name = tempfile.mkstemp(prefix=".relay-ids-", dir=CFG)
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(data); f.flush(); os.fsync(f.fileno())
+            os.replace(name, id_path())
+            dirfd = os.open(CFG, os.O_RDONLY | os.O_DIRECTORY)
+            try: os.fsync(dirfd)
+            finally: os.close(dirfd)
+        finally:
+            pathlib.Path(name).unlink(missing_ok=True)
+    return ids
+
+def list_rules(persist=False):
+    print()
+    print("=" * 64)
+    print("現有雙棧管理器中轉列表")
+    print("固定編號 | 本地端口 | 入口 | 目標地址及端口 | 出口 | 狀態 | 開機自啟")
+    print("-" * 64)
+    verified = verified_rules(report=True)
+    ids = sync_ids([r["port"] for r in verified], persist=persist)
+    known = ids if persist else load_ids()
+    rows = {}
+    for r in sorted(verified, key=lambda r: ids[r["port"]]):
+        p = r["port"]
+        name = unit_name(p)
+        state = run("systemctl", "is-active", name, check=False).stdout.strip() or "unknown"
+        enabled = run("systemctl", "is-enabled", name, check=False).stdout.strip() or "unknown"
+        if p in known:
+            rows[ids[p]] = r
+            label = str(ids[p])
+        else:
+            label = f"{ids[p]}（預覽，未固定）"
+        print(f"{label}. {display_rule(r)} | {state} | {enabled}")
+    if not verified: print("沒有可操作的雙棧管理器中轉。")
     print("=" * 64)
     return rows
 
@@ -393,10 +465,11 @@ def interactive(auto_update=True):
         if upgrade(candidate, update_message):
             return True
         update_message = "自動升級未完成；保留現有選單，可選 9 重試"
+    sync_ids([r["port"] for r in verified_rules()], persist=True)
     while True:
         print()
         print("=" * 48)
-        print("Ben's Airport | Socat SSH Manager")
+        print("BOOS | Socat SSH Manager")
         print(f"IPv4 + IPv6 雙棧版  |  v{VERSION}")
         print("版本更新：" + update_message)
         print("=" * 48)
@@ -417,19 +490,19 @@ def interactive(auto_update=True):
             if choice == "0": return
             if choice == "1":
                 create_relay_interactive()
-            elif choice == "2": list_rules()
+            elif choice == "2": list_rules(persist=True)
             elif choice == "9":
                 if upgrade(): return True
                 _, update_message = check_update()
             elif choice in ("3","4","5","6","7","8"):
                 if choice == "8": print("刪除中轉（唔要備份）；如要升級請取消後選 9。")
-                rows = list_rules()
+                rows = list_rules(persist=True)
                 if not rows: continue
-                selected = input(f"請選擇編號（1-{len(rows)}；0 或 Enter 取消）：").strip()
+                selected = input("請輸入列表上嘅固定編號（0 或 Enter 取消）：").strip()
                 if selected in ("", "0"): continue
-                if not re.fullmatch(r"[0-9]{1,9}", selected) or not 1 <= int(selected) <= len(rows):
+                if not re.fullmatch(r"[0-9]{1,9}", selected) or int(selected) not in rows:
                     print("無效編號，未操作任何中轉"); continue
-                target = rows[int(selected)-1]
+                target = rows[int(selected)]
                 act(target["port"], {"3":"status","4":"start","5":"stop","6":"restart","7":"delete","8":"delete_nobackup"}[choice], expected=target)
         except (EOFError, KeyboardInterrupt): return
         except (ValueError, OSError, subprocess.CalledProcessError, KeyError) as exc: print(f"ERROR: {exc}", file=sys.stderr)
@@ -506,7 +579,7 @@ check_launcher(){
 }
 known_manager(){
  case "$(sha256sum "$DEST" | cut -d' ' -f1)" in
-  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415|4f9ce9c0441c9462d4160415702f8a69cae86f8b2e5c33d0418343767389cac4|3367cb5fd6f5d01a0113ce85aa23dfb8b4b24e9ea2e4d6a3cb5ffc5b40f00a58|29b0e8ccd2bf6623f8a04040222e700aa2c28f721bda32d633eb34f091c297bb|3343519d961eb4e4ca7243970f654e66a69e90d3b88fd695413ec0c575a49275|286ca19fecf0d1da6ea09f0422d4a1f449544ed265d6ecdf2bb8e2bcb9fca6d2|51d2bd3769382cf27f376017102eb8735d631ba400e2069ae5f5c171293c85a2) return 0;;
+  a82579c6ff60554c9e180b5ba15f4b13057382d2c8f944ee2738db01b9b0b97f|2945ecc7e2621e90ff42d9602d96f54215ead40aefb61bcefb8d25a8ae2dce0d|d930c3bfd143854c96af744210ba683c21ba04a3847162f65e428c8353adc28d|1788fe2570d6f3db571133460c7ceb7511ebb9f4f87a60fce6b4744a1e4c3124|3717ce22df8cf8f6a73f44675cbe95cd4f7587b13f810828f45defe52ae2b07f|daa7c00dca89d5083bd834614caa0c1e5e5fc904064b78d4f96e3d53292eb334|1d0c858d55f6788ec6729f52bcaed0540a0e65905da2f000f7e8ac9ee6847c95|5b4462406641be9ea84854514f4d5ec346e0534785265595c57f104768310415|4f9ce9c0441c9462d4160415702f8a69cae86f8b2e5c33d0418343767389cac4|3367cb5fd6f5d01a0113ce85aa23dfb8b4b24e9ea2e4d6a3cb5ffc5b40f00a58|29b0e8ccd2bf6623f8a04040222e700aa2c28f721bda32d633eb34f091c297bb|3343519d961eb4e4ca7243970f654e66a69e90d3b88fd695413ec0c575a49275|286ca19fecf0d1da6ea09f0422d4a1f449544ed265d6ecdf2bb8e2bcb9fca6d2|51d2bd3769382cf27f376017102eb8735d631ba400e2069ae5f5c171293c85a2|4ccd4cbddcff00a0bf56e09ccc7122d06c1acd1a2ce1799b1b13544a0e16c56e) return 0;;
   *) return 1;;
  esac
 }
@@ -565,12 +638,12 @@ if ! cmp -s "$DEST" <(render); then
   cp -a -- "$DEST" "$snap/socat-manager-dual.previous"
   upgrading=1
  fi
- (cd "$snap" && sha256sum socat-manager-dual* > SHA256SUMS)
+ (cd "$snap" && sha256sum socat-manager-dual* > SHA256SUMS && sha256sum -c SHA256SUMS)
  tmp=$(mktemp /usr/local/sbin/.socat-dual-XXXXXX)
  trap 'rm -f -- "$tmp"' EXIT
  cp -- "$snap/socat-manager-dual" "$tmp"
  chmod 0755 "$tmp"
- cmp -s "$tmp" <(render) || die 'Staged manager verification failed'
+ cmp -s "$tmp" <(render) && [[ "$(python3 "$tmp" --version)" == "$VERSION" ]] || die 'Staged manager verification failed'
  if (( upgrading )); then
   [[ ! -L "$DEST" ]] && known_manager || die 'Existing manager changed during upgrade'
   mv -T -- "$tmp" "$DEST"
