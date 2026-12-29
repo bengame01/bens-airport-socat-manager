@@ -2,7 +2,7 @@
 # Ben's Airport universal IPv4/IPv6 TCP Socat installer v1.1.16
 set -Eeuo pipefail
 umask 077
-VERSION=1.1.16
+INSTALLER_VERSION=1.1.16
 BOOS=/usr/local/bin/boos
 DEST=/usr/local/sbin/socat-manager-dual
 CFG=/etc/bens-socat-dual
@@ -10,7 +10,7 @@ BACKUPS=/var/backups/bens-socat-dual
 MODE="${1:---install}"
 die(){ echo "ERROR: $*" >&2; exit 1; }
 case "$MODE" in
- --version) echo "$VERSION"; exit 0;;
+ --version) echo "$INSTALLER_VERSION"; exit 0;;
  --help|-h) echo "Usage: bash install-dual.sh [--install|--dry-run|--version|--help]"; exit 0;;
  --install|--dry-run) ;;
  *) die 'Unknown argument';;
@@ -705,7 +705,7 @@ if ! cmp -s "$DEST" <(render); then
  manager_tmp=$(mktemp /usr/local/sbin/.socat-dual-XXXXXX)
  cp -- "$manager_snap/socat-manager-dual" "$manager_tmp"
  chmod 0755 "$manager_tmp"
- cmp -s "$manager_tmp" <(render) && [[ "$(python3 "$manager_tmp" --version)" == "$VERSION" ]] || die 'Staged manager verification failed'
+ cmp -s "$manager_tmp" <(render) && [[ "$(python3 "$manager_tmp" --version)" == "$INSTALLER_VERSION" ]] || die 'Staged manager verification failed'
 fi
 check_launcher
 if [[ ! -e "$BOOS" ]]; then
@@ -729,7 +729,7 @@ if [[ -n "$manager_tmp" ]]; then
   ln -- "$manager_tmp" "$DEST"
  fi
 fi
-cmp -s "$DEST" <(render) && [[ "$(python3 "$DEST" --version)" == "$VERSION" ]] || die 'Installed manager verification failed'
+cmp -s "$DEST" <(render) && [[ "$(python3 "$DEST" --version)" == "$INSTALLER_VERSION" ]] || die 'Installed manager verification failed'
 if [[ -n "$launcher_tmp" ]]; then
  launcher_inode=$(file_inode "$launcher_tmp")
  ln -- "$launcher_tmp" "$BOOS" || die 'Cannot create launcher without overwriting'
