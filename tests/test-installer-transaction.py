@@ -34,7 +34,7 @@ class Installer(unittest.TestCase):
         self.cfg=self.r/"etc/bens-socat-dual"
         self.back=self.r/"var/backups/bens-socat-dual"
         self.log=self.r/"command.log"
-        (self.r/"etc/os-release").write_text('ID=debian\nVERSION_ID=13\nPRETTY_NAME="Mock Debian 13"\n')
+        (self.r/"etc/os-release").write_text('ID=ubuntu\nVERSION_ID="24.04"\nVERSION="24.04.5 LTS (Noble Numbat)"\nPRETTY_NAME="Ubuntu 24.04.5 LTS"\n')
         self.write_exec(self.r/"usr/bin/socat","#!/bin/sh\nexit 99\n")
         for name in ("systemctl","apt-get","ss"):
             self.write_exec(self.r/"stubs"/name, '#!/bin/sh\necho "$0 $*" >> "$TEST_LOG"\nexit 99\n')
