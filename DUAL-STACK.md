@@ -1,6 +1,18 @@
-# Ben’s Airport Universal Socat Dual Stack（Installer v1.1.15）
+# Ben’s Airport Universal Socat Dual Stack（Installer v1.1.16）
 
 **通用 TCP 中轉管理器：IPv4 + IPv6。** 不綁定機器、地區、IP、域名或端口。Debian 12+ / Ubuntu 22.04+，需要 systemd、APT、curl。
+
+## v1.1.16 更新內容
+
+- BOOS 固定中轉編號：首次互動啟動會按現有可核實規則的端口順序保留原有列表編號。新增或刪除其他端口不改現有編號；重建相同本地端口會沿用原有編號，失敗的新增可能保留編號。各 VPS 的編號獨立。
+- 原有選項 1–9、0、IPv4/IPv6 TCP、原設定、systemd 服務及開機自啟狀態維持不變。不管理未由雙棧工具建立的其他 Socat 服務。
+- 固定編號索引：`/etc/bens-socat-dual/relay-ids.v1`；備份在 `/var/backups/bens-socat-dual/`。遺失或損壞時請核對備份，不要手動刪除索引或備份來重新編號。
+- `boos socat --list` 不會建立索引；未分配編號只顯示預覽。互動選單會建立索引。
+- 安裝器會先驗證兩個程式及備份，再提交更新；發生可捕獲錯誤時嘗試還原本次更改。若回滾未能驗證，保留備份並人工檢查；不承諾回復套件管理操作、斷電或 SIGKILL 的影響。
+- 修正實機 Ubuntu 讀取 `/etc/os-release` 時的 VERSION 變數衝突。SHA256 用於完整性，不是獨立數位簽章。
+- 26 項隔離測試通過；一台獲批准的 Ubuntu 24.04 實機已完成版本升級並核對運行服務 PID、啟動時間、設定雜湊不變。並非所有 VPS 已驗證；尚未完成端到端吞吐量測試。
+
+**自動升級注意：** 既有啟動時自動更新只在互動選單觸發。暫停自動安裝請使用 `boos socat --no-auto-update`；此選項仍可檢查版本，選項 9 仍會手動升級。若是其他未知或自行修改的版本，安裝器拒絕覆蓋。
 
 ## 全自動安裝（root SSH）
 
