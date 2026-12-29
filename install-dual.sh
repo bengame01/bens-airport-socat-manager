@@ -629,51 +629,113 @@ preflight
 render | python3 -c 'import sys; compile(sys.stdin.read(), "socat-manager-dual", "exec")'
 [[ -d "$CFG" ]] || install -d -m 0700 "$CFG"
 [[ -d "$BACKUPS" ]] || install -d -m 0700 "$BACKUPS"
+# Stage and verify both programs before touching either destination.
+# The EXIT trap rolls back only files owned by this transaction.
+manager_tmp= launcher_tmp= manager_snap= launcher_snap=
+manager_inode= launcher_inode= old_hash= old_inode=
+committed=0
+file_inode(){ stat -c '%d:%i' -- "$1"; }
+same_inode(){ [[ -n "$2" && ! -L "$1" && -f "$1" && "$(file_inode "$1")" == "$2" ]]; }
+cleanup_transaction(){
+ local rc=$? rollback_failed=0 restore_tmp=
+ trap - EXIT INT TERM
+ set +e
+ if (( ! committed )); then
+  if same_inode "$BOOS" "$launcher_inode"; then
+   rm -- "$BOOS" || rollback_failed=1
+  elif [[ -n "$launcher_inode" && ( -e "$BOOS" || -L "$BOOS" ) ]]; then
+   echo 'Rollback: launcher was replaced externally; refusing to overwrite' >&2
+   rollback_failed=1
+  fi
+  if same_inode "$DEST" "$manager_inode"; then
+   if [[ -n "$old_hash" ]]; then
+    if [[ "$(sha256sum "$manager_snap/socat-manager-dual.previous" | cut -d' ' -f1)" == "$old_hash" ]]; then
+     restore_tmp=$(mktemp /usr/local/sbin/.socat-restore-XXXXXX)
+     if [[ -n "$restore_tmp" ]] && cp -a -- "$manager_snap/socat-manager-dual.previous" "$restore_tmp" &&
+        [[ "$(sha256sum "$restore_tmp" | cut -d' ' -f1)" == "$old_hash" ]] &&
+        same_inode "$DEST" "$manager_inode" && mv -T -- "$restore_tmp" "$DEST" &&
+        [[ "$(sha256sum "$DEST" | cut -d' ' -f1)" == "$old_hash" ]]; then
+      echo 'Rollback: previous manager restored' >&2
+     else
+      rollback_failed=1
+     fi
+    else
+     echo 'Rollback: previous manager backup checksum mismatch' >&2
+     rollback_failed=1
+    fi
+   else
+    rm -- "$DEST" || rollback_failed=1
+   fi
+  elif [[ -n "$manager_inode" ]]; then
+   if [[ -n "$old_hash" ]]; then
+    if ! same_inode "$DEST" "$old_inode" || [[ "$(sha256sum "$DEST" | cut -d' ' -f1)" != "$old_hash" ]]; then
+     echo 'Rollback: manager changed externally; refusing to overwrite' >&2
+     rollback_failed=1
+    fi
+   elif [[ -e "$DEST" || -L "$DEST" ]]; then
+    echo 'Rollback: manager appeared externally; refusing to overwrite' >&2
+    rollback_failed=1
+   fi
+  fi
+ fi
+ for tmp in "$manager_tmp" "$launcher_tmp" "$restore_tmp"; do
+  [[ -z "$tmp" ]] || rm -f -- "$tmp"
+ done
+ if (( rollback_failed )); then
+  echo 'ERROR: rollback incomplete; preserve backups and check manually' >&2
+  exit 1
+ fi
+ exit "$rc"
+}
+trap cleanup_transaction EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 if ! cmp -s "$DEST" <(render); then
- snap=$(mktemp -d "$BACKUPS/installer-XXXXXX")
- render > "$snap/socat-manager-dual"
- upgrading=0
+ manager_snap=$(mktemp -d "$BACKUPS/installer-XXXXXX")
+ render > "$manager_snap/socat-manager-dual"
  if [[ -e "$DEST" ]]; then
   [[ ! -L "$DEST" && -f "$DEST" ]] && known_manager || die 'Existing manager changed; refusing overwrite'
-  cp -a -- "$DEST" "$snap/socat-manager-dual.previous"
-  upgrading=1
+  old_inode=$(file_inode "$DEST")
+  old_hash=$(sha256sum "$DEST" | cut -d' ' -f1)
+  cp -a -- "$DEST" "$manager_snap/socat-manager-dual.previous"
+  [[ "$(sha256sum "$manager_snap/socat-manager-dual.previous" | cut -d' ' -f1)" == "$old_hash" ]] || die 'Previous manager backup verification failed'
  fi
- (cd "$snap" && sha256sum socat-manager-dual* > SHA256SUMS && sha256sum -c SHA256SUMS)
- tmp=$(mktemp /usr/local/sbin/.socat-dual-XXXXXX)
- trap 'rm -f -- "$tmp"' EXIT
- cp -- "$snap/socat-manager-dual" "$tmp"
- chmod 0755 "$tmp"
- cmp -s "$tmp" <(render) && [[ "$(python3 "$tmp" --version)" == "$VERSION" ]] || die 'Staged manager verification failed'
- if (( upgrading )); then
-  [[ ! -L "$DEST" ]] && known_manager || die 'Existing manager changed during upgrade'
-  mv -T -- "$tmp" "$DEST"
-  if ! cmp -s "$DEST" <(render); then
-   cp -a -- "$snap/socat-manager-dual.previous" "$tmp"
-   mv -T -- "$tmp" "$DEST"
-   die 'Upgrade verification failed; previous manager restored'
-  fi
-  echo "Updated known previous manager; backup: $snap"
- else
-  ln -- "$tmp" "$DEST"
- fi
- rm -f -- "$tmp"
- trap - EXIT
+ (cd "$manager_snap" && sha256sum socat-manager-dual* > SHA256SUMS && sha256sum -c SHA256SUMS)
+ manager_tmp=$(mktemp /usr/local/sbin/.socat-dual-XXXXXX)
+ cp -- "$manager_snap/socat-manager-dual" "$manager_tmp"
+ chmod 0755 "$manager_tmp"
+ cmp -s "$manager_tmp" <(render) && [[ "$(python3 "$manager_tmp" --version)" == "$VERSION" ]] || die 'Staged manager verification failed'
 fi
-cmp -s "$DEST" <(render) || die 'Installed manager verification failed'
 check_launcher
 if [[ ! -e "$BOOS" ]]; then
- snap=$(mktemp -d "$BACKUPS/launcher-XXXXXX")
- render_launcher > "$snap/boos"
- (cd "$snap" && sha256sum boos > SHA256SUMS)
- temp_launcher=$(mktemp /usr/local/bin/.boos-XXXXXX)
- trap 'rm -f -- "$temp_launcher"' EXIT
- cp -- "$snap/boos" "$temp_launcher"
- chmod 0755 "$temp_launcher"
- bash -n "$temp_launcher"
- ln -- "$temp_launcher" "$BOOS" || die 'Cannot create launcher without overwriting'
- rm -f -- "$temp_launcher"
- trap - EXIT
+ launcher_snap=$(mktemp -d "$BACKUPS/launcher-XXXXXX")
+ render_launcher > "$launcher_snap/boos"
+ (cd "$launcher_snap" && sha256sum boos > SHA256SUMS && sha256sum -c SHA256SUMS)
+ launcher_tmp=$(mktemp /usr/local/bin/.boos-XXXXXX)
+ cp -- "$launcher_snap/boos" "$launcher_tmp"
+ chmod 0755 "$launcher_tmp"
+ bash -n "$launcher_tmp"
+ cmp -s "$launcher_tmp" <(render_launcher) || die 'Staged launcher verification failed'
 fi
-cmp -s "$BOOS" <(render_launcher) || die 'Launcher verification failed'
+# Recheck destinations immediately before publication.
+check_launcher
+if [[ -n "$manager_tmp" ]]; then
+ manager_inode=$(file_inode "$manager_tmp")
+ if [[ -n "$old_hash" ]]; then
+  same_inode "$DEST" "$old_inode" && [[ "$(sha256sum "$DEST" | cut -d' ' -f1)" == "$old_hash" ]] || die 'Existing manager changed during upgrade'
+  mv -T -- "$manager_tmp" "$DEST"
+ else
+  ln -- "$manager_tmp" "$DEST"
+ fi
+fi
+cmp -s "$DEST" <(render) && [[ "$(python3 "$DEST" --version)" == "$VERSION" ]] || die 'Installed manager verification failed'
+if [[ -n "$launcher_tmp" ]]; then
+ launcher_inode=$(file_inode "$launcher_tmp")
+ ln -- "$launcher_tmp" "$BOOS" || die 'Cannot create launcher without overwriting'
+fi
+cmp -s "$BOOS" <(render_launcher) && [[ -x "$BOOS" && ! -L "$BOOS" ]] || die 'Launcher verification failed'
+committed=1
+if [[ -n "$old_hash" ]]; then echo "Updated known previous manager; backup: $manager_snap"; fi
 echo 'No relay ports activated. Existing IPv4 manager and firewall unchanged.'
 printf '\n安裝完成\nboos socat\n'
