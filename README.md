@@ -10,20 +10,22 @@ Ben’s Airport · 純 SSH 終端 TCP 中轉管理工具
 
 先確認 VPS 身份及備份現有設定。請使用 root SSH 終端，需要 systemd、APT 及 curl。
 
-### 01 · 推薦安裝（包含 SHA256 驗證）
-
-```bash
-(set -e; d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT; cd "$d"; base=https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main; curl -fsSL "$base/install-dual.sh" -o install-dual.sh; curl -fsSL "$base/install-dual.sh.sha256" -o install-dual.sh.sha256; sha256sum -c install-dual.sh.sha256; bash -n install-dual.sh; bash install-dual.sh)
-```
-
-<details>
-<summary>簡短安裝指令（進階用戶）</summary>
+### 01 · 安裝
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main/install-dual.sh | bash
 ```
 
-此方式直接執行下載腳本，不獨立核對 SHA256，亦未先完整下載檢查語法。建議使用上方完整指令。兩者均信任 GitHub 原始碼；同源 SHA256 並非獨立數碼簽章。
+> 簡短指令直接執行下載腳本，無獨立 SHA256 驗證。建議使用下方帶校驗嘅安裝方式，尤其係正式 VPS。
+
+<details>
+<summary>推薦：完整安裝指令（包含 SHA256 及 Bash 語法驗證）</summary>
+
+```bash
+(set -e; d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT; cd "$d"; base=https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main; curl -fsSL "$base/install-dual.sh" -o install-dual.sh; curl -fsSL "$base/install-dual.sh.sha256" -o install-dual.sh.sha256; sha256sum -c install-dual.sh.sha256; bash -n install-dual.sh; bash install-dual.sh)
+```
+
+兩者均信任 GitHub 原始碼；同源 SHA256 並非獨立數碼簽章。
 
 </details>
 
