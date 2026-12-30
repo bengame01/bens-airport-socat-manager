@@ -1,18 +1,122 @@
-# Ben's Airport — Socat SSH Manager
+# BOOS Socat 管理系統
+
+Ben’s Airport · 純 SSH 終端 TCP 中轉管理工具
+
+**IPv4 + IPv6 雙棧｜v1.1.16｜Debian 12+ / Ubuntu 22.04+**
+
+無需網站、Docker、Nginx、資料庫或 XBoard。適用於符合系統要求的 VPS，不綁定地區、IP、域名或端口。
+
+## 一鍵安裝
+
+先確認 VPS 身份及備份現有設定。請使用 root SSH 終端，需要 systemd、APT 及 curl。
+
+### 01 · 安裝
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main/install-dual.sh | bash
+```
+
+> 簡短指令直接執行下載腳本，無獨立 SHA256 驗證。建議使用下方帶校驗嘅安裝方式，尤其係正式 VPS。
+
+<details>
+<summary>推薦：完整安裝指令（包含 SHA256 及 Bash 語法驗證）</summary>
+
+```bash
+(set -e; d=$(mktemp -d); trap 'rm -rf -- "$d"' EXIT; cd "$d"; base=https://raw.githubusercontent.com/bengame01/bens-airport-socat-manager/main; curl -fsSL "$base/install-dual.sh" -o install-dual.sh; curl -fsSL "$base/install-dual.sh.sha256" -o install-dual.sh.sha256; sha256sum -c install-dual.sh.sha256; bash -n install-dual.sh; bash install-dual.sh)
+```
+
+兩者均信任 GitHub 原始碼；同源 SHA256 並非獨立數碼簽章。
+
+</details>
+
+### 02 · 開啟管理系統
+
+```bash
+boos socat
+```
+
+唯讀查看列表（不建立固定編號索引）：
+
+```bash
+boos socat --list
+```
+
+暫停互動選單自動安裝更新（仍會檢查版本，選項 9 可手動升級）：
+
+```bash
+boos socat --no-auto-update
+```
+
+## 管理選單
+
+| 編號 | 功能 |
+| --- | --- |
+| 1 | 新增中轉（Dry Run 確認） |
+| 2 | 查看中轉列表 |
+| 3 | 端口、服務狀態檢查 |
+| 4 | 啟動中轉 |
+| 5 | 停止中轉 |
+| 6 | 重新啟動中轉 |
+| 7 | 刪除中轉（先備份） |
+| 8 | 刪除中轉（唔要備份） |
+| 9 | 一鍵升級 |
+| 0 | 退出 |
+
+新增時可設定入口 IPv4 / IPv6 / dual、目標 IP 或域名、目標端口及出口 IPv4 / IPv6 / auto。先閱讀預覽，再確認操作。現有中轉的固定編號不因新增或刪除其他中轉而改變。
+
+## 版本及功能
+
+| 項目 | 雙棧版 v1.1.16 |
+| --- | --- |
+| TCP IPv4 / IPv6 | 支援 |
+| UDP | 未支援 |
+| 固定中轉編號 | 支援 |
+| 每條中轉獨立 systemd 服務 | 支援 |
+| 備份及安裝交易回滾 | 支援 |
+| 自動檢查更新 / 一鍵升級 | 支援 |
+| 自動選擇最低延遲路線 / 故障轉移 | 未支援 |
+
+v1.1.16 已完成 26 項隔離測試及一台獲批准 Ubuntu 24.04 主機的升級核對；並非所有 VPS 都已實測，端到端吞吐量尚未驗證。出口 auto 交由 Socat 解析，不保證最低延遲。IPv6 出站需要實際 IPv6 路由。
+
+安裝器只安裝缺少的依賴及管理程式，保留原有服務和配置；不新增或啟動中轉端口，不修改防火牆、DNS、V2bX 或 BBR。未知或自行修改的管理器會拒絕覆蓋。安裝期間的套件管理操作、突然斷電或 SIGKILL 不保證可完整回滾。
+
+## 設定與備份
+
+| 位置 | 用途 |
+| --- | --- |
+| `/usr/local/sbin/socat-manager-dual` | 雙棧管理器 |
+| `/etc/bens-socat-dual/` | 中轉設定 |
+| `/etc/bens-socat-dual/relay-ids.v1` | 固定編號索引 |
+| `/etc/systemd/system/bens-socat-dual-*.service` | 中轉 systemd 服務 |
+| `/var/backups/bens-socat-dual/` | 備份及 SHA256 |
+
+請勿上傳實際設定、私鑰、密碼、Token、機密端口或備份。雙棧監聽可暴露於所有介面，新增服務前須核對防火牆及下游存取控制。個別服務停止、重啟、變更或刪除會影響連線；在維護時段執行。
+
+**注意：** 互動啟動可自動更新管理器；GitHub 的正式版本資訊會影響既有安裝的升級行為。使用 `--no-auto-update` 可暫停自動安裝。原有 TCP4 服務不受雙棧管理器管理，兩者獨立。
+
+## 文件與舊版
+
+- [雙棧一鍵安裝、完整版本紀錄及故障處理](DUAL-STACK.md)
+- [舊版 TCP/IPv4 全自動安裝 v1.0.1](ONE-CLICK.md)
+- [安全說明](SECURITY.md)
+- [原版安裝器](relay2-socat-ssh-installer.sh) · [雙棧安裝器](install-dual.sh)
+
+<details>
+<summary>原版 TCP/IPv4 管理器及歷史維護說明</summary>
 
 **純 SSH 終端版 Socat TCP/IPv4 中轉管理工具**。無網站、Nginx、Docker、資料庫、Web API 或 XBoard 依賴。
 
 > 此儲存庫保存 2026-11-19 在日本 `relay2` 使用的 SSH 安裝腳本及由該安裝腳本生成的管理程式版本。它是一份**程式碼備份**，不是伺服器即時設定同步，亦不會自動修改任何 VPS。
 
-## IPv4 + IPv6 雙棧通用安裝（Installer v1.1.16）
+### IPv4 + IPv6 雙棧通用安裝（Installer v1.1.16）
 
 獨立雙棧管理器及全自動安裝方式：[Dual Stack 一鍵安裝](DUAL-STACK.md)。保留舊 TCP4 管理器與中轉服務。安裝後執行 `boos socat` 開啟雙棧管理選單；以後開啟時自動升級，也可選擇 9「一鍵升級」。v1.1.16 保留已分配的固定中轉編號、保留舊版規則及加強安裝失敗回滾。僅管理雙棧工具自身建立的規則；舊 TCP4 管理器不受影響。
 
-## 通用全自動一鍵安裝（v1.0.1）
+### 通用全自動一鍵安裝（v1.0.1）
 
 任何符合系統要求的 VPS 都可使用，不預設 IP、域名、端口或地區。請參閱 [一鍵安裝及使用方法](ONE-CLICK.md)。新版 `install.sh` 保留原版安裝器及管理程式。
 
-## 功能
+### 功能
 
 - 新增 TCP/IPv4 中轉：本地 `0.0.0.0:PORT` → 目標 `HOST:PORT`。
 - 列出由本工具管理的中轉和 systemd 狀態。
@@ -24,7 +128,7 @@
 
 **現時限制：只有 TCP/IPv4，未支援 UDP、IPv6、流量計數或自動健康切換。**
 
-## 原始碼
+### 原始碼
 
 | 檔案 | 用途 |
 |---|---|
@@ -36,7 +140,7 @@
 
 > **單一安裝來源提醒：** 原版安裝器會將內嵌 `MANAGER` 區塊寫成 `/usr/local/sbin/socat-manager`。如果修改獨立的 `socat-manager`，要同步更新安裝器內嵌區塊，否則再次安裝會用返舊版本。`tests/check-source.sh` 會檢查兩者一致。
 
-## 安裝（Debian 12+／Ubuntu 22.04+）
+### 安裝（Debian 12+／Ubuntu 22.04+）
 
 版本檢查接受 Debian 12 或以上，以及 Ubuntu 22.04 或以上；需要 root 權限、systemd 及 apt-get。其他發行版不在支援範圍。
 
@@ -60,7 +164,7 @@ sudo socat-manager --list
 
 正式安裝會執行 `apt-get update`、`apt-get install -y socat iproute2`，如舊 manager 存在會先備份，然後寫入 `/usr/local/sbin/socat-manager`。**安裝程序本身不會新增或啟動任何中轉端口**，不會修改防火牆、DNS、Nginx、XBoard。
 
-## 中轉規則與儲存位置
+### 中轉規則與儲存位置
 
 | 位置 | 說明 |
 |---|---|
@@ -71,13 +175,13 @@ sudo socat-manager --list
 
 建立個別轉發時，程式會預覽端口/目的地，並要求輸入 `YES`，才會寫入設定並啟用 `bens-socat-PORT.service`。
 
-## 測試
+### 測試
 
 ```bash
 bash tests/check-source.sh
 ```
 
-## 安全與私隱
+### 安全與私隱
 
 - 此儲存庫現已公開。歷史版本及 SECURITY.md 包含日本 relay2 VPS 的網域及公網 IP，任何人都可以查看。
 - **請勿上傳** token、密碼、私人金鑰、`.env`、Komari 資料、正在用的系統設定、機密 IP 名單或 `/root` 備份。
@@ -85,8 +189,11 @@ bash tests/check-source.sh
 - GitHub 程式碼與 VPS 正在執行的配置互不自動同步；`git push` 或 GitHub 編輯**不會**自動部署。
 - 個別 systemd service 的開始、停止、修改及刪除，可能影響連線；請於維護時段執行。
 
-## 版本狀態
+### 版本狀態
 
 - `v1.0.0` 已發佈；main 已恢復完整安裝器，並保留 Debian 12+／Ubuntu 22.04+ 版本判斷。既有 v1.0.0 發佈內容未更新。
 - main 的 GitHub Actions 原始碼檢查已通過；各系統版本的完整安裝及實際中轉連線仍待實機驗收。
 - 尚未選擇開源授權；公開可見不代表已授予開源授權。
+
+
+</details>
