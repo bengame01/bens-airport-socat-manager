@@ -1,6 +1,10 @@
-# Ben’s Airport Universal Socat Dual Stack（Installer v1.1.16）
+# Ben’s Airport Universal Socat Dual Stack（Installer v1.2.0）
 
 **通用 TCP 中轉管理器：IPv4 + IPv6。** 不綁定機器、地區、IP、域名或端口。Debian 12+ / Ubuntu 22.04+，需要 systemd、APT、curl。
+
+## v1.2.0 更新內容
+
+保留 1–9，加入 10–14：本機私人明文備份、還原、配對傳送全部／指定編號及接收中轉。詳見 [README](README.md#跨-vps-備份與還原)；來源機不會被還原器修改，接收前須核實配對目標、端口可達性與衝突。缺少 python3-cryptography 時舊版升級拒絕，原管理器保留。正式發布採與已驗收 RC 相同的管理器 zipapp；完整原始碼在 [release source](releases/v1.2.0/source/)。僅配置傳送加密，非原有中轉流量加密。
 
 ## v1.1.16 更新內容
 
