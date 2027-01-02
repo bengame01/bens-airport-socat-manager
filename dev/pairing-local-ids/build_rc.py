@@ -61,6 +61,10 @@ def build(output):
     edit(r,"restore(*received[0],write=write)","restore(*received[0],write=write,planner=pairing_plan.plan)")
     edit(r,'m.digest(m.read(DEST))!=pre.EXPECTED',
         'm.digest(m.read(DEST)) not in (pre.EXPECTED,"23b0d22a3ff177fbef89c75daf89a1ed469cf8e06a00cc3b4f905161eeddd577")')
+    # Preserve a normal shell exit outside Toolkit; inside Toolkit 90 means
+    # exit the whole parent menu. Keep the two input strings distinct.
+    edit(r,'        print("0. 退出")','        print("0. 返回選單\\n00. 退出")')
+    edit(r,'            if choice=="0":return','            if choice=="0":return\n            if choice=="00":raise SystemExit(90 if os.environ.get("BOOS_TOOLKIT_NAV")=="1" else 0)')
     # Development candidate must never be installed or mutate production, even
     # if someone manually renames the zipapp to the live manager path.
     edit(r,"write=installed and not args.rc_readonly","write=False  # candidate: production writes disabled")
