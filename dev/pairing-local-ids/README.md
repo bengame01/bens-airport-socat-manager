@@ -9,6 +9,9 @@
 - 第 11 項本機備份還原仍使用原來嚴格索引策略。新交易 journal 明確記錄編號策略；舊 journal 仍按原算法核對。TLS 1.3 配對及 manifest 格式不變。
 - 只提供 RC：即使改名成正式管理器，入口仍不允許 production apply 或自動升級。正式版發布需要另行審核並驗收。
 
+## 選單導覽
+- 主選單 `0. 返回選單`：返回 Toolkit；`00. 退出`：退出整套工具。Toolkit v1.0.6 測試分支透過 BOOS_TOOLKIT_NAV 傳遞導覽模式；獨立運行時兩者正常結束。原有安裝器、服務和資料不變。
+
 ## 隔離測試（在開發機 checkout 執行）
 需要 Python 3、cryptography。無需 root、systemd 或外部網絡。
 
@@ -16,7 +19,7 @@
 python3 -B dev/pairing-local-ids/test_pairing.py
 ```
 
-15 項測試涵蓋重複編號、本機新編號、未選/歷史索引、保留編號、配置和自啟衝突、監聽端口衝突、模擬交易與回滾、舊交易恢復、新交易崩潰恢復、全跳過無寫入、RC 唯讀，以及旧版 sender 源碼對新版 receiver 的本機 loopback TLS 配對。未在正式 VPS 驗證。
+18 項測試涵蓋重複編號、本機新編號、未選/歷史索引、保留編號、配置和自啟衝突、監聽端口衝突、模擬交易與回滾、舊交易恢復、新交易崩潰恢復、全跳過無寫入、RC 唯讀，以及旧版 sender 源碼對新版 receiver 的本機 loopback TLS 配對。未在正式 VPS 驗證。
 
 本機生成獨立候選（須指定未存在的目錄，父目錄已存在）：
 
