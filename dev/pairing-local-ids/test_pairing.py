@@ -143,4 +143,20 @@ class Test(unittest.TestCase):
         self.assertEqual(results.get(timeout=1),rec)
         self.assertEqual(rec["status"],"DRY_RUN_ONLY");self.assertEqual(rec["identical_count"],3);self.assertFalse(rec["applied"])
 
+class Navigation(unittest.TestCase):
+    def test_zero_returns_without_action(self):
+        with patch("builtins.input",return_value="0"),patch.object(release,"legacy_action") as action,patch.object(release,"receive") as receive,patch("builtins.print") as output:
+            self.assertIsNone(release.menu(False))
+            output.assert_any_call("0. 返回選單\n00. 退出")
+            action.assert_not_called();receive.assert_not_called()
+    def test_double_zero_exit_inside_toolkit(self):
+        with patch.dict(release.os.environ,{"BOOS_TOOLKIT_NAV":"1"}),patch("builtins.input",return_value="00"),patch.object(release,"legacy_action") as action,patch.object(release,"receive") as receive:
+            with self.assertRaises(SystemExit) as e:release.menu(False)
+            self.assertEqual(e.exception.code,90)
+            action.assert_not_called();receive.assert_not_called()
+    def test_double_zero_exit_standalone(self):
+        with patch.dict(release.os.environ,{},clear=True),patch("builtins.input",return_value="00"):
+            with self.assertRaises(SystemExit) as e:release.menu(False)
+            self.assertEqual(e.exception.code,0)
+
 if __name__=="__main__":unittest.main(verbosity=2)
